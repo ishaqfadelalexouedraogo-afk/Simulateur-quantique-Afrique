@@ -207,6 +207,27 @@ Le modèle devient un **VARX** : deux variables exogènes s'ajoutent à la dynam
 | `modele_risque_politique.csv` | Coefficients du modèle de crise politique |
 | `probabilites.csv` | Ajout de la probabilité de crise politique, par année et sur la période |
 
+### Phase 4 : validation approfondie (disponible)
+
+```bash
+python -m simulateur.valider --demo        # test sur données FICTIVES
+python -m simulateur.valider               # sur les vraies données → data/validation/rapport.md
+python -m simulateur.prevision --recalibrer   # prévisions avec intervalles recalibrés
+```
+
+La commande ré-estime le modèle chaque année depuis 2005, à horizon 1 à 3 ans, puis produit un **rapport Markdown illustré** (`data/validation/rapport.md`) qui répond à six questions :
+
+| Question | Méthode |
+|---|---|
+| La promesse « 90 % » est-elle tenue ? | Couverture des intervalles à tous les niveaux (10 % à 90 %) et test binomial de Kupiec. Verdict par variable et par horizon : *conforme*, *trop étroit* ou *trop large* |
+| Où le modèle se trompe-t-il ? | Couverture par pays et histogrammes PIT. Un histogramme en U signale des intervalles trop étroits, une cloche des intervalles trop larges |
+| Est-il plus précis que les références ? | CRPS comparé au modèle naïf, à la moyenne historique du pays et, quand des millésimes WEO ont été conservés, aux prévisions du FMI |
+| Ses probabilités d'événements sont-elles fiables ? | Score de Brier et compétence par rapport à la fréquence passée de l'événement, diagramme de fiabilité, liste des épisodes rares les moins bien anticipés |
+| Le contexte de la phase 3 apporte-t-il quelque chose ? | Mêmes prévisions avec et sans le contexte (matières premières et géopolitique) |
+| Peut-on corriger les intervalles ? | **Recalibration conforme** : un facteur d'élargissement par variable et par horizon, estimé sur la première moitié des années et **vérifié sur la seconde** |
+
+Le test de couverture suppose des prévisions indépendantes, ce qu'elles ne sont pas tout à fait (chocs communs comme 2020). Ses verdicts sont donc plutôt indulgents.
+
 ## 8. Feuille de route
 
 | Phase | Durée indicative | Livrable |

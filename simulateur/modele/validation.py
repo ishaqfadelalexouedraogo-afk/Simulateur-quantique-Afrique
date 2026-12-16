@@ -20,7 +20,17 @@ import pandas as pd
 from simulateur.modele.donnees import NOMS
 from simulateur.modele.exogenes import Contexte
 from simulateur.modele.preparation import ajuster
-from simulateur.modele.simulation import simuler
+from simulateur.modele.simulation import EVENEMENTS, simuler
+
+# Un événement extrême par variable, pour le score de Brier (premier de la liste EVENEMENTS).
+EVENEMENT_PAR_VARIABLE = {}
+for _nom, _sens, _seuil, _libelle in EVENEMENTS:
+    EVENEMENT_PAR_VARIABLE.setdefault(_nom, (_sens, _seuil, _libelle))
+
+
+def _survient(valeurs, sens, seuil):
+    valeurs = np.asarray(valeurs, dtype=float)
+    return valeurs < seuil if sens == "<" else valeurs > seuil
 
 
 def crps_echantillon(echantillon: np.ndarray, observe: float) -> float:
@@ -55,6 +65,7 @@ def backtester(
             modele = ajuster(panel, jusqu_a=origine, contexte=ctx, **options)
         except ValueError:
             continue
+        passe = panel[panel.index.get_level_values("annee") <= origine]
         for iso3, post in modele.pays.items():
             if post.derniere_annee != origine:
                 continue  # on ne prévoit qu'à partir d'une année d'origine complète
@@ -62,6 +73,7 @@ def backtester(
             if ctx is not None:
                 exo = ctx.simuler(iso3, origine, horizon, nb_trajectoires, np.random.default_rng(origine + 1))
             traj = simuler(modele, iso3, horizon, nb_trajectoires, nb_parametres=200, graine=origine, exogenes=exo)
+            historique = passe.loc[iso3]
             for h in range(1, horizon + 1):
                 cible = (iso3, origine + h)
                 if cible not in panel.index:
@@ -73,6 +85,8 @@ def backtester(
                         continue
                     ech = traj[:, h - 1, j]
                     q05, q25, q50, q75, q95 = np.quantile(ech, [0.05, 0.25, 0.5, 0.75, 0.95])
+                    passe_var = historique[nom].dropna()
+                    sens, seuil, libelle = EVENEMENT_PAR_VARIABLE[nom]
                     lignes.append(
                         {
                             "origine": origine,
@@ -80,11 +94,23 @@ def backtester(
                             "horizon": h,
                             "variable": nom,
                             "observe": observe,
+                            "q05": q05,
+                            "q25": q25,
                             "mediane": q50,
+                            "q75": q75,
+                            "q95": q95,
+                            # PIT : rang de la réalisation dans la distribution prévue (uniforme si calibré).
+                            "pit": float((ech < observe).mean()),
                             "dans_90": q05 <= observe <= q95,
                             "dans_50": q25 <= observe <= q75,
                             "crps": crps_echantillon(ech, observe),
+                            "erreur_mediane": abs(observe - q50),
                             "erreur_naif": abs(observe - depart),
+                            "erreur_moyenne_hist": abs(observe - passe_var.mean()),
+                            "evenement": libelle,
+                            "p_evenement": float(_survient(ech, sens, seuil).mean()),
+                            "p_climatologie": float(_survient(passe_var, sens, seuil).mean()),
+                            "obs_evenement": bool(_survient(observe, sens, seuil)),
                         }
                     )
     return pd.DataFrame(lignes)

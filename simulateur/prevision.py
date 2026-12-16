@@ -18,14 +18,14 @@ import numpy as np
 import pandas as pd
 
 from simulateur import config
-from simulateur.modele import demo, donnees, graphiques, simulation, validation
+from simulateur.modele import demo, donnees, evaluation, graphiques, simulation, validation
 from simulateur.modele.exogenes import Contexte, Scenario
 from simulateur.modele.preparation import ajuster
 
 MENTION_DEMO = "DONNÉES FICTIVES – démonstration"
 
 
-def _projeter(modele, contexte, iso3, horizon, nb_trajectoires, scenario):
+def _projeter(modele, contexte, iso3, horizon, nb_trajectoires, scenario, facteurs=None):
     """Même graine pour la référence et le scénario : les écarts ne viennent que des hypothèses."""
     graine = zlib.crc32(iso3.encode())
     post = modele.pays[iso3]
@@ -33,6 +33,8 @@ def _projeter(modele, contexte, iso3, horizon, nb_trajectoires, scenario):
     if contexte is not None:
         exo = contexte.simuler(iso3, post.derniere_annee, horizon, nb_trajectoires, np.random.default_rng(graine), scenario)
     traj = simulation.simuler(modele, iso3, horizon, nb_trajectoires, graine=graine, exogenes=exo)
+    if facteurs is not None:
+        traj = evaluation.appliquer_recalibration(traj, facteurs, donnees.NOMS)
     premiere = post.derniere_annee + 1
     crises = exo[:, :, 1] if exo is not None else None
     return simulation.resumer(traj, iso3, premiere), simulation.probabilites(traj, iso3, premiere, crises)
@@ -48,6 +50,7 @@ def executer(
     est_demo: bool = False,
     avec_contexte: bool = True,
     scenario: Scenario | None = None,
+    facteurs: pd.DataFrame | None = None,
 ) -> dict[str, pd.DataFrame]:
     panel = donnees.charger_panel(dossier_propre)
     if pays:
@@ -66,7 +69,7 @@ def executer(
     dossier_resultats.mkdir(parents=True, exist_ok=True)
     mention = MENTION_DEMO if est_demo else None
     for iso3, post in modele.pays.items():
-        resume, proba = _projeter(modele, contexte, iso3, horizon, nb_trajectoires, None)
+        resume, proba = _projeter(modele, contexte, iso3, horizon, nb_trajectoires, None, facteurs)
         resumes.append(resume)
         probas.append(proba)
         nom = config.PAYS_PILOTES.get(iso3, {}).get("nom", iso3)
@@ -77,7 +80,7 @@ def executer(
             dossier_resultats / "graphiques" / f"{iso3}.png", fmi_pays, mention,
         )
         if scenario is not None and not scenario.est_reference:
-            resume_s, proba_s = _projeter(modele, contexte, iso3, horizon, nb_trajectoires, scenario)
+            resume_s, proba_s = _projeter(modele, contexte, iso3, horizon, nb_trajectoires, scenario, facteurs)
             graphiques.eventail(
                 panel.loc[iso3], resume_s, f"{nom} – scénario « {scenario.nom} » {periode}",
                 dossier_resultats / "graphiques" / f"{iso3}_{scenario.nom}.png", fmi_pays, mention,
@@ -130,6 +133,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pays", nargs="+", help="Codes ISO3 (par défaut : tous les pays disponibles)")
     parser.add_argument("--backtest-depuis", type=int, default=2010)
     parser.add_argument("--sans-backtest", action="store_true")
+    parser.add_argument(
+        "--recalibrer", action="store_true",
+        help="Élargir les intervalles selon les facteurs de la phase 4 (python -m simulateur.valider)",
+    )
     parser.add_argument("--sans-contexte", action="store_true", help="Ignorer matières premières et géopolitique")
     parser.add_argument(
         "--scenario", nargs="+", default=[], metavar="HYPOTHESE",
@@ -152,6 +159,16 @@ def main(argv: list[str] | None = None) -> int:
         dossier_propre = config.DOSSIER_PROPRE
         dossier_resultats = config.DOSSIER_DONNEES / "resultats"
 
+    facteurs = None
+    if args.recalibrer:
+        fichier = config.DOSSIER_DONNEES / ("validation_demo" if args.demo else "validation") / "facteurs_recalibration.csv"
+        if not fichier.exists():
+            print(f"Erreur : {fichier} introuvable. Lancez d'abord « python -m simulateur.valider »"
+                  + (" --demo" if args.demo else "") + ".", file=sys.stderr)
+            return 1
+        facteurs = pd.read_csv(fichier)
+        print(f"Recalibration : facteurs de {fichier}")
+
     try:
         sorties = executer(
             dossier_propre,
@@ -163,6 +180,7 @@ def main(argv: list[str] | None = None) -> int:
             args.demo,
             not args.sans_contexte,
             scenario,
+            facteurs,
         )
     except (FileNotFoundError, ValueError) as exc:
         print(f"Erreur : {exc}", file=sys.stderr)
