@@ -85,7 +85,7 @@ def probabilites(
         for h in range(horizon):
             lignes.append({"iso3": iso3, "annee": premiere_annee + h, "evenement": "Crise politique (coup ou tentative)",
                            "probabilite": (crises[:, h] > 0).mean()})
-        lignes.append({"iso3": iso3, "annee": periode, "evenement": "Crise politique, au moins une année",
+        lignes.append({"iso3": iso3, "annee": periode, "evenement": "Crise politique (coup ou tentative), au moins une année",
                        "probabilite": (crises > 0).any(axis=1).mean()})
     for nom, sens, seuil, libelle in EVENEMENTS:
         valeurs = trajectoires[:, :, NOMS.index(nom)]

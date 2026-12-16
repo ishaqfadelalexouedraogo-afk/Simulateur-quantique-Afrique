@@ -25,7 +25,7 @@ from simulateur.modele.preparation import ajuster
 MENTION_DEMO = "DONNÉES FICTIVES – démonstration"
 
 
-def _projeter(modele, contexte, iso3, horizon, nb_trajectoires, scenario, facteurs=None):
+def projeter(modele, contexte, iso3, horizon, nb_trajectoires, scenario, facteurs=None):
     """Même graine pour la référence et le scénario : les écarts ne viennent que des hypothèses."""
     graine = zlib.crc32(iso3.encode())
     post = modele.pays[iso3]
@@ -69,7 +69,7 @@ def executer(
     dossier_resultats.mkdir(parents=True, exist_ok=True)
     mention = MENTION_DEMO if est_demo else None
     for iso3, post in modele.pays.items():
-        resume, proba = _projeter(modele, contexte, iso3, horizon, nb_trajectoires, None, facteurs)
+        resume, proba = projeter(modele, contexte, iso3, horizon, nb_trajectoires, None, facteurs)
         resumes.append(resume)
         probas.append(proba)
         nom = config.PAYS_PILOTES.get(iso3, {}).get("nom", iso3)
@@ -80,7 +80,7 @@ def executer(
             dossier_resultats / "graphiques" / f"{iso3}.png", fmi_pays, mention,
         )
         if scenario is not None and not scenario.est_reference:
-            resume_s, proba_s = _projeter(modele, contexte, iso3, horizon, nb_trajectoires, scenario, facteurs)
+            resume_s, proba_s = projeter(modele, contexte, iso3, horizon, nb_trajectoires, scenario, facteurs)
             graphiques.eventail(
                 panel.loc[iso3], resume_s, f"{nom} – scénario « {scenario.nom} » {periode}",
                 dossier_resultats / "graphiques" / f"{iso3}_{scenario.nom}.png", fmi_pays, mention,

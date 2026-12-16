@@ -228,6 +228,23 @@ La commande ré-estime le modèle chaque année depuis 2005, à horizon 1 à 3 a
 
 Le test de couverture suppose des prévisions indépendantes, ce qu'elles ne sont pas tout à fait (chocs communs comme 2020). Ses verdicts sont donc plutôt indulgents.
 
+### Phase 5 : tableau de bord interactif (disponible)
+
+```bash
+python -m simulateur.tableau_de_bord --demo         # données FICTIVES → data/tableau_de_bord_demo.html
+python -m simulateur.tableau_de_bord                # vraies données → data/tableau_de_bord.html
+python -m simulateur.tableau_de_bord --recalibrer   # avec les intervalles recalibrés de la phase 4
+```
+
+Le résultat est **un seul fichier HTML autonome**. Il s'ouvre dans n'importe quel navigateur, sans serveur ni connexion Internet, et peut être envoyé par courriel. Il contient :
+- **une vue d'ensemble** : carte schématique de l'Afrique (une case par pays, pour les 54 pays) colorée selon le risque choisi (récession, inflation, crise politique, déficit courant), avec un tableau de classement équivalent ;
+- **des scénarios en direct** : un curseur de choc sur les prix des matières exportées par le pays (de -50 % à +50 % la première année) et une case « crise politique forcée ». Les 22 scénarios par pays sont pré-calculés, la bascule est donc instantanée ;
+- **des tuiles de probabilité** pour chaque événement sur l'horizon, avec l'écart par rapport à la référence ;
+- **des graphiques en éventail** (50 % et 90 %) avec la médiane de référence en pointillé quand un scénario est actif et les prévisions du FMI si elles ont été collectées. Un infobulle s'affiche au survol et au clavier (flèches), et une vue tableau est disponible sous chaque graphique ;
+- **une section hypothèses et fiabilité** : exposition aux matières premières, verdicts de calibration de la phase 4, effets estimés et sources.
+
+Le tableau de bord gère le mode sombre et n'utilise aucune ressource externe.
+
 ## 8. Feuille de route
 
 | Phase | Durée indicative | Livrable |

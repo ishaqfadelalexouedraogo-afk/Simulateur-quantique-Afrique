@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulateur probabiliste des économies africaines</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --plan: #f9f9f9; --surface: #ffffff; --encre: #191919; --encre-2: #666666;
+  --grille: #e7e7e7; --axe: #c2c2c2; --bord: rgba(11,11,11,0.10);
+  --serie: #257de0; --alerte: #dc3c3d; --bande-90: 0.14; --bande-50: 0.30;
+  --seq-0: #b6d5f8; --seq-1: #84b9f3; --seq-2: #338ced; --seq-3: #2370cd; --seq-4: #0f4a96;
+  --seq-txt-0: #191919; --seq-txt-1: #191919; --seq-txt-2: #ffffff; --seq-txt-3: #ffffff; --seq-txt-4: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  .viz-root {
+    color-scheme: dark;
+    --plan: #0b0b0b; --surface: #191919; --encre: #efefef; --encre-2: #9c9c9c;
+    --grille: #303030; --axe: #474747; --bord: rgba(255,255,255,0.10);
+    --serie: #338ced; --alerte: #eb6263; --bande-90: 0.24; --bande-50: 0.45;
+    --seq-0: #0f4a96; --seq-1: #1b64be; --seq-2: #257de0; --seq-3: #6aabf1; --seq-4: #b6d5f8;
+    --seq-txt-0: #ffffff; --seq-txt-1: #ffffff; --seq-txt-2: #ffffff; --seq-txt-3: #0b0b0b; --seq-txt-4: #0b0b0b;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root {
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--plan); color: var(--encre);
+  min-height: 100vh; padding: 24px clamp(12px, 3vw, 40px) 48px; line-height: 1.45;
+}
+h1 { font-size: 24px; margin: 0 0 4px; }
+h2 { font-size: 18px; margin: 0 0 4px; }
+h3 { font-size: 14px; margin: 0 0 8px; font-weight: 600; }
+.sous-titre, .note { color: var(--encre-2); font-size: 13px; margin: 0; }
+.bandeau-demo {
+  border: 2px solid var(--alerte); color: var(--alerte); font-weight: 700; border-radius: 8px;
+  padding: 8px 14px; margin: 12px 0 0; display: inline-block;
+}
+.filtres {
+  display: flex; flex-wrap: wrap; gap: 16px 28px; align-items: end; position: sticky; top: 0; z-index: 5;
+  background: var(--plan); padding: 14px 0; margin: 12px 0 8px; border-bottom: 1px solid var(--grille);
+}
+.filtres label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--encre-2); }
+.filtres select, .filtres input[type=range] { font: inherit; font-size: 14px; color: var(--encre); }
+.filtres select { padding: 6px 8px; border-radius: 6px; border: 1px solid var(--axe); background: var(--surface); min-width: 180px; }
+.filtres input[type=range] { width: 220px; accent-color: var(--serie); }
+.filtres .case { flex-direction: row; align-items: center; gap: 8px; font-size: 14px; color: var(--encre); padding-bottom: 6px; }
+.valeur-choc { font-weight: 600; color: var(--encre); font-variant-numeric: tabular-nums; }
+section { margin-top: 28px; }
+.carte { background: var(--surface); border: 1px solid var(--bord); border-radius: 12px; padding: 16px; }
+.deux-colonnes { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(320px, 1.2fr); gap: 16px; }
+.trois-colonnes { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.tuiles-stat { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin: 14px 0 16px; }
+@media (max-width: 800px) { .deux-colonnes { grid-template-columns: 1fr; } }
+
+/* Carte schématique */
+.grille-afrique { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 3px; max-width: 520px; }
+.case-pays {
+  aspect-ratio: 1; border-radius: 6px; border: 1px solid var(--bord); font: inherit; font-size: 11px;
+  font-weight: 600; display: flex; align-items: center; justify-content: center; cursor: default;
+  background: transparent; color: var(--encre-2); padding: 0;
+}
+.case-pays.avec-donnees { cursor: pointer; border-color: transparent; }
+.case-pays.avec-donnees:hover, .case-pays.avec-donnees:focus-visible { filter: brightness(1.12); outline: 2px solid var(--encre); outline-offset: 1px; }
+.case-pays.selection { outline: 3px solid var(--encre); outline-offset: 1px; }
+.legende-seq { display: flex; gap: 2px; margin-top: 12px; font-size: 11px; color: var(--encre-2); flex-wrap: wrap; align-items: center; }
+.legende-seq span.bloc { width: 44px; height: 10px; border-radius: 2px; display: inline-block; }
+.legende-seq .item { display: flex; flex-direction: column; gap: 2px; }
+
+/* Tableaux */
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--grille); }
+th { color: var(--encre-2); font-weight: 600; font-size: 12px; }
+td.nombre, th.nombre { text-align: right; font-variant-numeric: tabular-nums; }
+tbody tr.cliquable { cursor: pointer; }
+tbody tr.cliquable:hover { background: var(--plan); }
+tbody tr.selection td { font-weight: 700; }
+details { margin-top: 8px; font-size: 13px; }
+summary { cursor: pointer; color: var(--encre-2); }
+
+/* Tuiles de probabilité */
+.tuile { background: var(--surface); border: 1px solid var(--bord); border-radius: 12px; padding: 14px 16px; }
+.tuile .valeur { font-size: 30px; font-weight: 700; line-height: 1.1; }
+.tuile .libelle { font-size: 13px; color: var(--encre-2); margin-top: 4px; }
+.tuile .ecart { font-size: 12px; margin-top: 6px; color: var(--encre); }
+
+/* Graphiques */
+svg.eventail { width: 100%; height: auto; display: block; overflow: visible; }
+svg.eventail:focus { outline: 2px solid var(--serie); outline-offset: 4px; border-radius: 4px; }
+.legende { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--encre-2); margin: 4px 0 8px; }
+.legende span { display: inline-flex; align-items: center; gap: 6px; }
+.cle-ligne { width: 16px; height: 0; border-top: 2px solid; display: inline-block; }
+.cle-bande { width: 16px; height: 10px; border-radius: 2px; display: inline-block; }
+.infobulle {
+  position: fixed; pointer-events: none; z-index: 20; background: var(--surface); color: var(--encre);
+  border: 1px solid var(--bord); border-radius: 8px; padding: 8px 10px; font-size: 12px;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.15); min-width: 170px; display: none;
+}
+.infobulle .titre { font-weight: 700; margin-bottom: 4px; }
+.infobulle .ligne { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.infobulle .ligne b { font-variant-numeric: tabular-nums; }
+.infobulle .ligne span:first-child { display: inline-flex; align-items: center; gap: 6px; color: var(--encre-2); }
+ul.simple { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
+code { font-size: 12px; background: var(--plan); padding: 1px 4px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+  <header>
+    <h1>Simulateur probabiliste des économies africaines</h1>
+    <p class="sous-titre" id="sous-titre"></p>
+    <p class="bandeau-demo" id="bandeau-demo" hidden></p>
+  </header>
+
+  <nav class="filtres" aria-label="Filtres">
+    <label>Pays
+      <select id="choix-pays"></select>
+    </label>
+    <label>Choc sur les prix des matières exportées (première année) : <span class="valeur-choc" id="valeur-choc"></span>
+      <input type="range" id="choc" step="10">
+    </label>
+    <label class="case"><input type="checkbox" id="crise"> Crise politique forcée la première année</label>
+  </nav>
+
+  <section aria-labelledby="titre-vue">
+    <h2 id="titre-vue">Vue d'ensemble : risques sur les cinq prochaines années</h2>
+    <p class="note">Scénario de référence. Probabilité qu'un événement survienne au moins une année sur l'horizon.</p>
+    <div class="deux-colonnes" style="margin-top:12px">
+      <div class="carte">
+        <label style="font-size:12px;color:var(--encre-2);display:flex;flex-direction:column;gap:4px;max-width:320px">Indicateur
+          <select id="choix-indicateur" style="font:inherit;font-size:14px;padding:6px 8px;border-radius:6px;border:1px solid var(--axe);background:var(--surface);color:var(--encre)"></select>
+        </label>
+        <div class="grille-afrique" id="grille" style="margin-top:12px" role="group" aria-label="Carte schématique de l'Afrique"></div>
+        <div class="legende-seq" id="legende-carte"></div>
+        <p class="note" style="margin-top:8px">Carte schématique : une case par pays, positions approximatives. Cases vides : pas encore de données.</p>
+      </div>
+      <div class="carte" style="overflow-x:auto">
+        <h3>Tableau des risques</h3>
+        <table id="tableau-risques"></table>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="titre-pays">
+    <h2 id="titre-pays"></h2>
+    <p class="note" id="profil-pays"></p>
+    <div class="tuiles-stat" id="tuiles"></div>
+    <div class="legende" id="legende-eventail"></div>
+    <div class="trois-colonnes" id="eventails"></div>
+  </section>
+
+  <section aria-labelledby="titre-hyp">
+    <h2 id="titre-hyp">Hypothèses et fiabilité</h2>
+    <div class="trois-colonnes" style="margin-top:12px">
+      <div class="carte"><h3>Exposition aux matières premières</h3><div id="exposition"></div></div>
+      <div class="carte"><h3>Fiabilité mesurée (phase 4)</h3><div id="calibration"></div></div>
+      <div class="carte"><h3>Effets estimés et sources</h3><div id="effets"></div></div>
+    </div>
+    <div class="carte" style="margin-top:16px">
+      <h3>À lire avant d'utiliser ces chiffres</h3>
+      <ul class="simple">
+        <li>Ce sont des <b>probabilités</b>, pas des certitudes : un intervalle à 90 % laisse, par construction, une chance sur dix d'en sortir.</li>
+        <li>Les parts d'exportation par matière sont des ordres de grandeur indicatifs, à remplacer par des données UN Comtrade.</li>
+        <li>Le modèle de crise politique repose sur peu d'événements ; ses probabilités sont à manier avec prudence, en particulier en public.</li>
+        <li>Les données africaines sont souvent révisées : l'incertitude sur les données elles-mêmes n'est pas entièrement prise en compte.</li>
+      </ul>
+    </div>
+  </section>
+  <div class="infobulle" id="infobulle" role="status" aria-live="polite"></div>
+</div>
+
+<script>
+"use strict";
+const D = /*__DONNEES__*/null;
+
+// ---------- Utilitaires ----------
+const $ = (s) => document.querySelector(s);
+function el(tag, attrs = {}, ...enfants) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") n.className = v; else if (k === "style") n.style.cssText = v; else n.setAttribute(k, v);
+  }
+  for (const e of enfants) n.append(e instanceof Node ? e : document.createTextNode(String(e)));
+  return n;
+}
+const NS = "http://www.w3.org/2000/svg";
+function sv(tag, attrs = {}, texte) {
+  const n = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  if (texte !== undefined) n.textContent = texte;
+  return n;
+}
+const nf = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
+const nombre = (v) => (v === null || v === undefined || Number.isNaN(v)) ? "—" : nf.format(v);
+function pct(p) {
+  if (p === null || p === undefined) return "—";
+  if (p > 0 && p < 0.01) return "< 1 %";
+  if (p < 1 && p > 0.99) return "> 99 %";
+  return `${Math.round(p * 100)} %`;
+}
+function pas(etendue, cible = 5) {
+  const brut = etendue / cible, p10 = Math.pow(10, Math.floor(Math.log10(brut)));
+  const r = brut / p10;
+  return (r < 1.5 ? 1 : r < 3 ? 2 : r < 7 ? 5 : 10) * p10;
+}
+
+// ---------- État ----------
+const ISO = Object.keys(D.pays);
+const etat = {
+  pays: ISO[0],
+  choc: 0,
+  crise: false,
+  indicateur: "Récession (croissance < 0 %)",
+};
+const cle = () => `${etat.choc}|${etat.crise ? 1 : 0}`;
+const reference = (iso) => D.pays[iso].scenarios["0|0"];
+const courant = (iso) => D.pays[iso].scenarios[cle()];
+const estReference = () => etat.choc === 0 && !etat.crise;
+const EVENEMENTS = Object.keys(reference(ISO[0]).p);
+
+// ---------- En-tête et filtres ----------
+function initialiser() {
+  $("#sous-titre").textContent =
+    `Généré le ${D.genere_le} · ${D.nb_trajectoires.toLocaleString("fr-FR")} simulations par scénario · ` +
+    `intervalles ${D.recalibre ? "recalibrés (phase 4)" : "non recalibrés"}`;
+  if (D.mention) {
+    const b = $("#bandeau-demo");
+    b.hidden = false;
+    b.textContent = `⚠ ${D.mention} : ces chiffres ne décrivent aucun pays réel.`;
+  }
+  const sel = $("#choix-pays");
+  for (const iso of ISO) sel.append(el("option", { value: iso }, D.pays[iso].nom));
+  sel.addEventListener("change", () => { etat.pays = sel.value; rendre(); });
+
+  const choc = $("#choc");
+  choc.min = D.chocs[0]; choc.max = D.chocs[D.chocs.length - 1]; choc.value = 0;
+  choc.addEventListener("input", () => { etat.choc = Number(choc.value); rendre(); });
+  $("#crise").addEventListener("change", (e) => { etat.crise = e.target.checked; rendre(); });
+
+  const ind = $("#choix-indicateur");
+  for (const ev of EVENEMENTS) ind.append(el("option", { value: ev }, ev));
+  ind.value = etat.indicateur;
+  ind.addEventListener("change", () => { etat.indicateur = ind.value; rendreVueEnsemble(); });
+}
+
+function selectionnerPays(iso) {
+  etat.pays = iso;
+  $("#choix-pays").value = iso;
+  rendre();
+}
+
+// ---------- Infobulle ----------
+const bulle = $("#infobulle");
+function montrerBulle(x, y, titre, lignes) {
+  bulle.replaceChildren(el("div", { class: "titre" }, titre));
+  for (const l of lignes) {
+    const cle = el("span");
+    if (l.couleur) cle.append(el("i", { class: "cle-ligne", style: `border-color:${l.couleur};${l.pointille ? "border-top-style:dashed;" : ""}` }));
+    cle.append(l.libelle);
+    bulle.append(el("div", { class: "ligne" }, cle, el("b", {}, l.valeur)));
+  }
+  bulle.style.display = "block";
+  const r = bulle.getBoundingClientRect();
+  bulle.style.left = `${Math.min(x + 14, window.innerWidth - r.width - 8)}px`;
+  bulle.style.top = `${Math.max(8, y - r.height - 12)}px`;
+}
+const cacherBulle = () => { bulle.style.display = "none"; };
+
+// ---------- Vue d'ensemble ----------
+const SEUILS = [0.1, 0.25, 0.5, 0.75];
+const classe = (p) => SEUILS.filter((s) => p >= s).length;
+const LIBELLES_CLASSES = ["< 10 %", "10–25 %", "25–50 %", "50–75 %", "≥ 75 %"];
+
+function rendreVueEnsemble() {
+  const grille = $("#grille");
+  grille.replaceChildren();
+  for (const [iso, g] of Object.entries(D.grille)) {
+    const donnees = D.pays[iso];
+    const bouton = el("button", { class: "case-pays", type: "button", style: `grid-row:${g.ligne + 1};grid-column:${g.colonne + 1}` }, iso);
+    if (donnees) {
+      const p = reference(iso).p[etat.indicateur].periode;
+      const c = classe(p);
+      bouton.classList.add("avec-donnees");
+      if (iso === etat.pays) bouton.classList.add("selection");
+      bouton.style.background = `var(--seq-${c})`;
+      bouton.style.color = `var(--seq-txt-${c})`;
+      bouton.setAttribute("aria-label", `${g.nom} : ${etat.indicateur}, ${pct(p)}`);
+      bouton.addEventListener("click", () => selectionnerPays(iso));
+      const survol = (e) => {
+        const r = bouton.getBoundingClientRect();
+        montrerBulle(e.clientX ?? r.right, e.clientY ?? r.top, g.nom, [{ libelle: etat.indicateur, valeur: pct(p) }]);
+      };
+      bouton.addEventListener("pointermove", survol);
+      bouton.addEventListener("focus", survol);
+      bouton.addEventListener("pointerleave", cacherBulle);
+      bouton.addEventListener("blur", cacherBulle);
+    } else {
+      bouton.disabled = true;
+      bouton.title = `${g.nom} : pas encore de données`;
+      bouton.setAttribute("aria-label", `${g.nom} : pas de données`);
+    }
+    grille.append(bouton);
+  }
+  const legende = $("#legende-carte");
+  legende.replaceChildren(el("span", { style: "margin-right:6px" }, "Probabilité :"));
+  LIBELLES_CLASSES.forEach((l, i) => legende.append(
+    el("span", { class: "item" }, el("span", { class: "bloc", style: `background:var(--seq-${i})` }), l)));
+
+  // Tableau (vue accessible et classement)
+  const t = $("#tableau-risques");
+  const tete = el("tr", {}, el("th", {}, "Pays"));
+  for (const ev of EVENEMENTS) tete.append(el("th", { class: "nombre" }, ev));
+  tete.append(el("th", { class: "nombre" }, "Croissance médiane, 1re année"));
+  const corps = el("tbody");
+  const tries = [...ISO].sort((a, b) => reference(b).p[etat.indicateur].periode - reference(a).p[etat.indicateur].periode);
+  for (const iso of tries) {
+    const r = reference(iso);
+    const ligne = el("tr", { class: "cliquable" + (iso === etat.pays ? " selection" : ""), tabindex: "0" }, el("td", {}, D.pays[iso].nom));
+    for (const ev of EVENEMENTS) ligne.append(el("td", { class: "nombre" }, pct(r.p[ev].periode)));
+    ligne.append(el("td", { class: "nombre" }, `${nombre(r.q.croissance.q50[0])} %`));
+    ligne.addEventListener("click", () => selectionnerPays(iso));
+    ligne.addEventListener("keydown", (e) => { if (e.key === "Enter") selectionnerPays(iso); });
+    corps.append(ligne);
+  }
+  t.replaceChildren(el("thead", {}, tete), corps);
+}
+
+// ---------- Pays : tuiles ----------
+function rendreTuiles() {
+  const pays = D.pays[etat.pays];
+  const periode = `${pays.annees[0]}–${pays.annees[pays.annees.length - 1]}`;
+  const conteneur = $("#tuiles");
+  conteneur.replaceChildren();
+  for (const ev of EVENEMENTS) {
+    const p = courant(etat.pays).p[ev].periode, p0 = reference(etat.pays).p[ev].periode;
+    const tuile = el("div", { class: "tuile" },
+      el("div", { class: "valeur" }, pct(p)),
+      el("div", { class: "libelle" }, `${ev}, au moins une année (${periode})`));
+    if (!estReference()) {
+      const d = Math.round((p - p0) * 100);
+      const signe = d > 0 ? "▲ +" : d < 0 ? "▼ −" : "= ";
+      tuile.append(el("div", { class: "ecart" }, `${signe}${Math.abs(d)} pt${Math.abs(d) > 1 ? "s" : ""} par rapport à la référence (${pct(p0)})`));
+    }
+    conteneur.append(tuile);
+  }
+}
+
+// ---------- Pays : graphiques en éventail ----------
+const L = 440, H = 270, M = { g: 44, d: 14, h: 14, b: 30 };
+function rendreEventail(variable) {
+  const pays = D.pays[etat.pays];
+  const q = courant(etat.pays).q[variable.nom];
+  const q0 = reference(etat.pays).q[variable.nom];
+  const hist = pays.historique;
+  const histPts = hist.annees.map((a, i) => [a, hist[variable.nom][i]]).filter(([, v]) => v !== null);
+  const fmi = pays.fmi[variable.nom] || {};
+  const annees = pays.annees;
+
+  const valeurs = [...histPts.map(([, v]) => v), ...q.q05, ...q.q95, ...Object.values(fmi)];
+  if (!estReference()) valeurs.push(...q0.q50);
+  let yMin = Math.min(...valeurs), yMax = Math.max(...valeurs);
+  const marge = (yMax - yMin) * 0.06 || 1; yMin -= marge; yMax += marge;
+  const p = pas(yMax - yMin); yMin = Math.floor(yMin / p) * p; yMax = Math.ceil(yMax / p) * p;
+  const xMin = histPts.length ? histPts[0][0] : annees[0], xMax = annees[annees.length - 1];
+  const X = (a) => M.g + (a - xMin) / (xMax - xMin) * (L - M.g - M.d);
+  const Y = (v) => H - M.b - (v - yMin) / (yMax - yMin) * (H - M.h - M.b);
+
+  const svg = sv("svg", { viewBox: `0 0 ${L} ${H}`, class: "eventail", tabindex: "0", role: "img",
+    "aria-label": `${variable.libelle} : historique et distribution prévue. Flèches gauche et droite pour parcourir les années.` });
+  for (let v = yMin; v <= yMax + 1e-9; v += p) {
+    svg.append(sv("line", { x1: M.g, x2: L - M.d, y1: Y(v), y2: Y(v), stroke: "var(--grille)", "stroke-width": 1 }));
+    svg.append(sv("text", { x: M.g - 6, y: Y(v) + 4, "text-anchor": "end", "font-size": 11, fill: "var(--encre-2)" }, nombre(v).replace(",0", "")));
+  }
+  const pasX = (xMax - xMin) > 12 ? 4 : 2;
+  for (let a = Math.ceil(xMin / pasX) * pasX; a <= xMax; a += pasX)
+    svg.append(sv("text", { x: X(a), y: H - 10, "text-anchor": "middle", "font-size": 11, fill: "var(--encre-2)" }, a));
+  svg.append(sv("line", { x1: M.g, x2: L - M.d, y1: H - M.b, y2: H - M.b, stroke: "var(--axe)", "stroke-width": 1 }));
+  if (yMin < 0 && yMax > 0)
+    svg.append(sv("line", { x1: M.g, x2: L - M.d, y1: Y(0), y2: Y(0), stroke: "var(--encre-2)", "stroke-width": 1.5, "stroke-dasharray": "6 4" }));
+
+  // Départ de l'éventail : dernière observation si elle précède immédiatement la prévision.
+  const dernier = histPts[histPts.length - 1];
+  const depart = dernier && dernier[0] === annees[0] - 1 ? dernier : null;
+  const xs = depart ? [depart[0], ...annees] : annees;
+  const avec = (serie) => depart ? [depart[1], ...serie] : serie;
+  const bande = (bas, haut) => {
+    const b = avec(bas), h = avec(haut);
+    return "M" + xs.map((a, i) => `${X(a)},${Y(h[i])}`).join("L") + "L" + [...xs].reverse().map((a, i) => `${X(a)},${Y(b[b.length - 1 - i])}`).join("L") + "Z";
+  };
+  const ligne = (serie, ax = xs) => "M" + ax.map((a, i) => `${X(a)},${Y(serie[i])}`).join("L");
+  svg.append(sv("path", { d: bande(q.q05, q.q95), fill: "var(--serie)", style: "fill-opacity:var(--bande-90)" }));
+  svg.append(sv("path", { d: bande(q.q25, q.q75), fill: "var(--serie)", style: "fill-opacity:var(--bande-50)" }));
+  if (histPts.length)
+    svg.append(sv("path", { d: "M" + histPts.map(([a, v]) => `${X(a)},${Y(v)}`).join("L"), fill: "none", stroke: "var(--encre)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+  if (!estReference())
+    svg.append(sv("path", { d: ligne(avec(q0.q50)), fill: "none", stroke: "var(--encre-2)", "stroke-width": 2, "stroke-dasharray": "6 4" }));
+  svg.append(sv("path", { d: ligne(avec(q.q50)), fill: "none", stroke: "var(--serie)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+  for (const [a, v] of Object.entries(fmi)) {
+    const x = X(Number(a)), y = Y(v);
+    svg.append(sv("path", { d: `M${x},${y - 5}L${x + 5},${y}L${x},${y + 5}L${x - 5},${y}Z`, fill: "var(--encre-2)", stroke: "var(--surface)", "stroke-width": 2 }));
+  }
+
+  // Couche de survol : réticule vertical qui s'aimante à l'année la plus proche.
+  const toutesAnnees = [...histPts.map(([a]) => a), ...annees];
+  const reticule = sv("line", { y1: M.h, y2: H - M.b, stroke: "var(--encre-2)", "stroke-width": 1, visibility: "hidden" });
+  const point = sv("circle", { r: 4, fill: "var(--serie)", stroke: "var(--surface)", "stroke-width": 2, visibility: "hidden" });
+  svg.append(reticule, point);
+  const zone = sv("rect", { x: M.g, y: M.h, width: L - M.g - M.d, height: H - M.h - M.b, fill: "transparent" });
+  svg.append(zone);
+  let indice = toutesAnnees.length - annees.length - 1;
+  const afficher = (a, cx, cy) => {
+    reticule.setAttribute("x1", X(a)); reticule.setAttribute("x2", X(a)); reticule.setAttribute("visibility", "visible");
+    const j = annees.indexOf(a), lignes = [];
+    let y;
+    if (j >= 0) {
+      y = q.q50[j];
+      lignes.push({ libelle: "Médiane prévue", valeur: `${nombre(q.q50[j])} ${variable.unite}`, couleur: "var(--serie)" });
+      lignes.push({ libelle: "Intervalle à 50 %", valeur: `${nombre(q.q25[j])} à ${nombre(q.q75[j])}` });
+      lignes.push({ libelle: "Intervalle à 90 %", valeur: `${nombre(q.q05[j])} à ${nombre(q.q95[j])}` });
+      if (!estReference()) lignes.push({ libelle: "Médiane de référence", valeur: nombre(q0.q50[j]), couleur: "var(--encre-2)", pointille: true });
+      if (fmi[a] !== undefined) lignes.push({ libelle: "Prévision FMI", valeur: nombre(fmi[a]) });
+    } else {
+      y = histPts.find(([x]) => x === a)[1];
+      lignes.push({ libelle: "Observé", valeur: `${nombre(y)} ${variable.unite}`, couleur: "var(--encre)" });
+    }
+    point.setAttribute("cx", X(a)); point.setAttribute("cy", Y(y)); point.setAttribute("visibility", "visible");
+    point.setAttribute("fill", j >= 0 ? "var(--serie)" : "var(--encre)");
+    montrerBulle(cx, cy, `${variable.libelle} · ${a}`, lignes);
+  };
+  const cacher = () => { reticule.setAttribute("visibility", "hidden"); point.setAttribute("visibility", "hidden"); cacherBulle(); };
+  zone.addEventListener("pointermove", (e) => {
+    const r = svg.getBoundingClientRect();
+    const xSvg = (e.clientX - r.left) / r.width * L;
+    const a = Math.round(xMin + (xSvg - M.g) / (L - M.g - M.d) * (xMax - xMin));
+    const proche = toutesAnnees.reduce((m, x) => Math.abs(x - a) < Math.abs(m - a) ? x : m, toutesAnnees[0]);
+    indice = toutesAnnees.indexOf(proche);
+    afficher(proche, e.clientX, e.clientY);
+  });
+  zone.addEventListener("pointerleave", cacher);
+  const auClavier = () => {
+    const r = svg.getBoundingClientRect(), a = toutesAnnees[indice];
+    afficher(a, r.left + X(a) / L * r.width, r.top + 20);
+  };
+  svg.addEventListener("focus", auClavier);
+  svg.addEventListener("blur", cacher);
+  svg.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowRight") indice = Math.min(indice + 1, toutesAnnees.length - 1);
+    else if (e.key === "ArrowLeft") indice = Math.max(indice - 1, 0);
+    else return;
+    e.preventDefault(); auClavier();
+  });
+
+  // Vue tableau (les valeurs restent accessibles sans survol).
+  const tete = el("tr", {}, el("th", {}, "Année"), el("th", { class: "nombre" }, "5 %"), el("th", { class: "nombre" }, "25 %"),
+    el("th", { class: "nombre" }, "Médiane"), el("th", { class: "nombre" }, "75 %"), el("th", { class: "nombre" }, "95 %"));
+  if (!estReference()) tete.append(el("th", { class: "nombre" }, "Médiane réf."));
+  const corps = el("tbody");
+  annees.forEach((a, j) => {
+    const tr = el("tr", {}, el("td", {}, a), ...["q05", "q25", "q50", "q75", "q95"].map((k) => el("td", { class: "nombre" }, nombre(q[k][j]))));
+    if (!estReference()) tr.append(el("td", { class: "nombre" }, nombre(q0.q50[j])));
+    corps.append(tr);
+  });
+  const details = el("details", {}, el("summary", {}, "Voir les valeurs"), el("table", {}, el("thead", {}, tete), corps));
+
+  return el("div", { class: "carte" }, el("h3", {}, `${variable.libelle} (${variable.unite})`), svg, details);
+}
+
+function rendreLegendeEventail() {
+  const l = $("#legende-eventail");
+  l.replaceChildren(
+    el("span", {}, el("i", { class: "cle-ligne", style: "border-color:var(--encre)" }), "Observé"),
+    el("span", {}, el("i", { class: "cle-ligne", style: "border-color:var(--serie)" }), estReference() ? "Médiane prévue" : "Médiane du scénario"),
+    el("span", {}, el("i", { class: "cle-bande", style: "background:var(--serie);opacity:.45" }), "Intervalle à 50 %"),
+    el("span", {}, el("i", { class: "cle-bande", style: "background:var(--serie);opacity:.2" }), "Intervalle à 90 %"),
+  );
+  if (!estReference()) l.append(el("span", {}, el("i", { class: "cle-ligne", style: "border-color:var(--encre-2);border-top-style:dashed" }), "Médiane de référence"));
+  if (Object.keys(D.pays[etat.pays].fmi).length) l.append(el("span", {}, "◆ Prévision FMI"));
+}
+
+// ---------- Hypothèses ----------
+function rendreHypotheses() {
+  const pays = D.pays[etat.pays];
+  const expo = $("#exposition");
+  expo.replaceChildren();
+  if (!pays.exposition.length) expo.append(el("p", { class: "note" }, "Aucune matière première modélisée pour ce pays."));
+  else {
+    const corps = el("tbody");
+    for (const e of pays.exposition) corps.append(el("tr", {}, el("td", {}, e.matiere), el("td", { class: "nombre" }, pct(e.part))));
+    expo.append(el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Matière"), el("th", { class: "nombre" }, "Part des exportations"))), corps));
+    expo.append(el("p", { class: "note", style: "margin-top:8px" }, "Parts indicatives. Le curseur de choc s'applique à toutes ces matières."));
+  }
+  expo.append(el("p", { class: "note", style: "margin-top:8px" },
+    `Stabilité politique (WGI, -2,5 à 2,5) : ${nombre(pays.stabilite)} · ${pays.nb_annees_estimation} années d'estimation.`));
+
+  const cal = $("#calibration");
+  cal.replaceChildren();
+  if (!D.calibration.length) {
+    cal.append(el("p", { class: "note" }, "Pas encore mesurée : lancez "), el("code", {}, "python -m simulateur.valider"));
+  } else {
+    const libelles = Object.fromEntries(D.variables.map((v) => [v.nom, v.libelle]));
+    const corps = el("tbody");
+    for (const c of D.calibration)
+      corps.append(el("tr", {}, el("td", {}, libelles[c.variable] || c.variable), el("td", { class: "nombre" }, `${c.horizon} an${c.horizon > 1 ? "s" : ""}`),
+        el("td", { class: "nombre" }, pct(c.couverture_90)), el("td", {}, (c.verdict === "conforme" ? "✓ " : "⚠ ") + c.verdict)));
+    cal.append(el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Variable"), el("th", { class: "nombre" }, "Horizon"),
+      el("th", { class: "nombre" }, "Couverture à 90 %"), el("th", {}, "Verdict"))), corps));
+    cal.append(el("p", { class: "note", style: "margin-top:8px" }, "Part des réalisations passées tombées dans l'intervalle à 90 % (cible : 90 %), mesurée hors échantillon."));
+  }
+
+  const eff = $("#effets");
+  const corps = el("tbody");
+  const noms = { termes_echange: "Prix des matières (+1 pt d'indice)", crise_politique: "Crise politique (coup réussi)" };
+  for (const [k, v] of Object.entries(D.effets))
+    corps.append(el("tr", {}, el("td", {}, noms[k] || k), ...D.variables.map((x) => el("td", { class: "nombre" }, nombre(v[x.nom])))));
+  eff.replaceChildren(el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Effet sur"), ...D.variables.map((x) => el("th", { class: "nombre" }, x.libelle)))), corps));
+  eff.append(el("p", { class: "note", style: "margin-top:8px" }, "Moyenne des pays, en points (inflation : points de log). Sources : "));
+  const ul = el("ul", { class: "simple" });
+  for (const [k, v] of Object.entries(D.sources)) ul.append(el("li", {}, `${k} : ${v}`));
+  eff.append(ul);
+}
+
+// ---------- Rendu ----------
+function rendre() {
+  $("#valeur-choc").textContent = `${etat.choc > 0 ? "+" : ""}${etat.choc} %`;
+  const pays = D.pays[etat.pays];
+  const titre = estReference() ? "scénario de référence" :
+    [etat.choc ? `prix ${etat.choc > 0 ? "+" : ""}${etat.choc} %` : null, etat.crise ? `crise politique en ${pays.annees[0]}` : null].filter(Boolean).join(", ");
+  $("#titre-pays").textContent = `${pays.nom} : ${titre}`;
+  $("#profil-pays").textContent = pays.profil;
+  rendreVueEnsemble();
+  rendreTuiles();
+  rendreLegendeEventail();
+  $("#eventails").replaceChildren(...D.variables.map(rendreEventail));
+  rendreHypotheses();
+}
+
+initialiser();
+rendre();
+</script>
+</body>
+</html>
