@@ -146,6 +146,30 @@ python -m pytest                         # tests (sans réseau)
 
 Les séries du FMI contiennent ses **prévisions officielles**. Chaque collecte est enregistrée dans un fichier daté (`fmi_weo_AAAA-MM-JJ.parquet`). On constitue ainsi l'historique des prévisions du FMI, qui servira de référence à battre lors de la validation.
 
+### Phase 2 : modèle probabiliste de base (disponible)
+
+```bash
+python -m simulateur.prevision --demo    # test sur données FICTIVES (aucun réseau nécessaire)
+python -m simulateur.prevision           # sur les vraies données, après la phase 1
+```
+
+**Modèle.** VAR(1) bayésien hiérarchique sur trois variables : croissance du PIB réel, inflation (modélisée en log pour absorber les épisodes d'hyperinflation) et solde du compte courant.
+- **Mise en commun entre pays.** L'a priori Normal-Inverse-Wishart est centré sur la dynamique commune aux pays du panel. Un pays aux séries courtes est ainsi ramené vers la moyenne africaine.
+- **A posteriori exact.** Il est conjugué : aucune méthode MCMC n'est nécessaire.
+- **Sélection des tirages.** Les dynamiques explosives sont écartées.
+
+**Simulation.** 10 000 trajectoires par pays, qui combinent deux sources d'incertitude : celle sur les paramètres (500 tirages de l'a posteriori) et celle sur les chocs futurs. Les chocs suivent une loi de Student à 5 degrés de liberté, dont les queues épaisses rendent les crises plus probables que sous une loi normale.
+
+**Sorties** (dans `data/resultats/`) :
+| Fichier | Contenu |
+|---|---|
+| `previsions.csv` | Quantiles 5 / 25 / 50 / 75 / 95 % par pays, année et variable |
+| `probabilites.csv` | Probabilités de récession, d'inflation > 10 % ou > 50 %, de déficit courant > 5 % du PIB, par année et sur toute la période |
+| `graphiques/<ISO3>.png` | Graphiques en éventail (50 % et 90 %), avec les prévisions du FMI si elles ont été collectées |
+| `backtest.csv` | Calibration hors échantillon : couverture des intervalles à 90 % et 50 %, CRPS, gain par rapport au modèle naïf |
+
+**Backtesting.** Pour chaque année depuis 2010, le modèle est ré-estimé avec les seules données disponibles à cette date. Ses prévisions sont ensuite comparées aux valeurs réellement observées. C'est cette table qui dit si la promesse « 90 % » est tenue.
+
 ## 8. Feuille de route
 
 | Phase | Durée indicative | Livrable |

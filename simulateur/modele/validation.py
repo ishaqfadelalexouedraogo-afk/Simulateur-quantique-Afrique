@@ -1,0 +1,95 @@
+"""Backtesting hors échantillon : le modèle tient-il sa promesse de calibration à 90 % ?
+
+Pour chaque année d'origine T, le modèle est ré-estimé avec les seules données ≤ T,
+puis ses prévisions pour T+1…T+h sont confrontées aux valeurs réellement observées.
+
+Indicateurs :
+- couverture_90 : part des valeurs réelles dans l'intervalle [5 %, 95 %]. Cible : 0,90.
+- couverture_50 : idem pour [25 %, 75 %]. Cible : 0,50.
+- crps : erreur de la distribution entière (plus bas = meilleur). Pour une prévision
+  ponctuelle, le CRPS se réduit à l'erreur absolue : on peut donc le comparer au modèle naïf.
+- mae_naif : erreur absolue du modèle naïf « l'année prochaine = cette année ».
+- gain_vs_naif : 1 − crps / mae_naif. Positif = le simulateur fait mieux que le naïf.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from simulateur.modele.donnees import NOMS
+from simulateur.modele.preparation import ajuster
+from simulateur.modele.simulation import simuler
+
+
+def crps_echantillon(echantillon: np.ndarray, observe: float) -> float:
+    """CRPS empirique : E|X − y| − ½ E|X − X'|, calcul exact en O(n log n)."""
+    x = np.sort(echantillon)
+    n = len(x)
+    terme_1 = np.abs(x - observe).mean()
+    poids = 2 * np.arange(1, n + 1) - n - 1
+    terme_2 = (poids * x).sum() / n**2
+    return float(terme_1 - terme_2)
+
+
+def backtester(
+    panel: pd.DataFrame,
+    premiere_origine: int,
+    derniere_origine: int | None = None,
+    horizon: int = 1,
+    nb_trajectoires: int = 2000,
+    **options,
+) -> pd.DataFrame:
+    """Renvoie une ligne par (origine, pays, horizon, variable) avec la prévision et la réalisation."""
+    annees = panel.index.get_level_values("annee")
+    derniere_origine = derniere_origine or int(annees.max()) - 1
+    lignes = []
+    for origine in range(premiere_origine, derniere_origine + 1):
+        try:
+            modele = ajuster(panel, jusqu_a=origine, **options)
+        except ValueError:
+            continue
+        for iso3, post in modele.pays.items():
+            if post.derniere_annee != origine:
+                continue  # on ne prévoit qu'à partir d'une année d'origine complète
+            traj = simuler(modele, iso3, horizon, nb_trajectoires, nb_parametres=200, graine=origine)
+            for h in range(1, horizon + 1):
+                cible = (iso3, origine + h)
+                if cible not in panel.index:
+                    continue
+                for j, nom in enumerate(NOMS):
+                    observe = panel.loc[cible, nom]
+                    depart = panel.loc[(iso3, origine), nom]
+                    if pd.isna(observe) or pd.isna(depart):
+                        continue
+                    ech = traj[:, h - 1, j]
+                    q05, q25, q50, q75, q95 = np.quantile(ech, [0.05, 0.25, 0.5, 0.75, 0.95])
+                    lignes.append(
+                        {
+                            "origine": origine,
+                            "iso3": iso3,
+                            "horizon": h,
+                            "variable": nom,
+                            "observe": observe,
+                            "mediane": q50,
+                            "dans_90": q05 <= observe <= q95,
+                            "dans_50": q25 <= observe <= q75,
+                            "crps": crps_echantillon(ech, observe),
+                            "erreur_naif": abs(observe - depart),
+                        }
+                    )
+    return pd.DataFrame(lignes)
+
+
+def synthese(resultats: pd.DataFrame) -> pd.DataFrame:
+    if resultats.empty:
+        return pd.DataFrame()
+    s = resultats.groupby(["variable", "horizon"]).agg(
+        nb_previsions=("observe", "size"),
+        couverture_90=("dans_90", "mean"),
+        couverture_50=("dans_50", "mean"),
+        crps=("crps", "mean"),
+        mae_naif=("erreur_naif", "mean"),
+    )
+    s["gain_vs_naif"] = 1 - s["crps"] / s["mae_naif"]
+    return s.round(3).reset_index()

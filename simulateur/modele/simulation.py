@@ -1,0 +1,88 @@
+"""Simulation de Monte-Carlo : trajectoires futures, quantiles et probabilités d'événements."""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from simulateur.modele.bvar import BVARHierarchique
+from simulateur.modele.donnees import NOMS, inverser
+
+QUANTILES = (0.05, 0.25, 0.50, 0.75, 0.95)  # 5 % – 95 % = intervalle à 90 %
+DDL_STUDENT = 5  # queues épaisses : les crises sont plus fréquentes que sous une loi normale
+
+# Événements extrêmes : (variable, sens, seuil, libellé)
+EVENEMENTS = [
+    ("croissance", "<", 0.0, "Récession (croissance < 0 %)"),
+    ("inflation", ">", 10.0, "Inflation > 10 %"),
+    ("inflation", ">", 50.0, "Inflation > 50 % (crise)"),
+    ("compte_courant", "<", -5.0, "Déficit courant > 5 % du PIB"),
+]
+
+
+def simuler(
+    modele: BVARHierarchique,
+    iso3: str,
+    horizon: int,
+    nb_trajectoires: int = 10_000,
+    nb_parametres: int = 500,
+    graine: int | None = 0,
+) -> np.ndarray:
+    """Renvoie un tableau (trajectoires × horizon × variables) en unités d'origine.
+
+    Chaque jeu de paramètres tiré de l'a posteriori engendre plusieurs trajectoires :
+    on capte ainsi l'incertitude sur les paramètres ET celle sur les chocs futurs.
+    """
+    rng = np.random.default_rng(graine)
+    post = modele.pays[iso3]
+    nb_parametres = min(nb_parametres, nb_trajectoires)
+    Bs, Sigmas = modele.tirer_parametres(iso3, nb_parametres, rng)
+    indices = np.arange(nb_trajectoires) % nb_parametres
+    B, L = Bs[indices], np.linalg.cholesky(Sigmas)[indices]
+    k = post.S_n.shape[0]
+
+    y = np.tile(post.derniere_valeur, (nb_trajectoires, 1))
+    trajectoires = np.empty((nb_trajectoires, horizon, k))
+    facteur = np.sqrt((DDL_STUDENT - 2) / DDL_STUDENT)  # chocs Student-t de covariance Σ
+    for h in range(horizon):
+        z = rng.standard_normal((nb_trajectoires, k))
+        w = rng.chisquare(DDL_STUDENT, nb_trajectoires) / DDL_STUDENT
+        chocs = np.einsum("nij,nj->ni", L, z) * (facteur / np.sqrt(w))[:, None]
+        y = B[:, 0, :] + np.einsum("nj,njk->nk", y, B[:, 1:, :]) + chocs
+        trajectoires[:, h, :] = y
+
+    for j, nom in enumerate(NOMS):
+        trajectoires[:, :, j] = inverser(nom, trajectoires[:, :, j])
+    return trajectoires
+
+
+def resumer(trajectoires: np.ndarray, iso3: str, premiere_annee: int) -> pd.DataFrame:
+    lignes = []
+    for h in range(trajectoires.shape[1]):
+        for j, nom in enumerate(NOMS):
+            q = np.quantile(trajectoires[:, h, j], QUANTILES)
+            lignes.append(
+                {"iso3": iso3, "annee": premiere_annee + h, "variable": nom}
+                | {f"q{int(p * 100):02d}": v for p, v in zip(QUANTILES, q)}
+            )
+    return pd.DataFrame(lignes)
+
+
+def probabilites(trajectoires: np.ndarray, iso3: str, premiere_annee: int) -> pd.DataFrame:
+    lignes = []
+    for nom, sens, seuil, libelle in EVENEMENTS:
+        valeurs = trajectoires[:, :, NOMS.index(nom)]
+        touche = valeurs < seuil if sens == "<" else valeurs > seuil
+        for h in range(trajectoires.shape[1]):
+            lignes.append(
+                {"iso3": iso3, "annee": premiere_annee + h, "evenement": libelle, "probabilite": touche[:, h].mean()}
+            )
+        lignes.append(
+            {
+                "iso3": iso3,
+                "annee": f"{premiere_annee}-{premiere_annee + trajectoires.shape[1] - 1}",
+                "evenement": f"{libelle}, au moins une année",
+                "probabilite": touche.any(axis=1).mean(),
+            }
+        )
+    return pd.DataFrame(lignes)
