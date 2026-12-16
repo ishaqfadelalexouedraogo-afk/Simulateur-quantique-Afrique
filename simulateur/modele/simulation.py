@@ -27,11 +27,13 @@ def simuler(
     nb_trajectoires: int = 10_000,
     nb_parametres: int = 500,
     graine: int | None = 0,
+    exogenes: np.ndarray | None = None,
 ) -> np.ndarray:
     """Renvoie un tableau (trajectoires × horizon × variables) en unités d'origine.
 
     Chaque jeu de paramètres tiré de l'a posteriori engendre plusieurs trajectoires :
     on capte ainsi l'incertitude sur les paramètres ET celle sur les chocs futurs.
+    `exogenes` (trajectoires × horizon × m) : prix des matières et crises simulés (phase 3).
     """
     rng = np.random.default_rng(graine)
     post = modele.pays[iso3]
@@ -40,6 +42,9 @@ def simuler(
     indices = np.arange(nb_trajectoires) % nb_parametres
     B, L = Bs[indices], np.linalg.cholesky(Sigmas)[indices]
     k = post.S_n.shape[0]
+    m = modele.nb_exogenes
+    if m and exogenes is None:
+        exogenes = np.zeros((nb_trajectoires, horizon, m))
 
     y = np.tile(post.derniere_valeur, (nb_trajectoires, 1))
     trajectoires = np.empty((nb_trajectoires, horizon, k))
@@ -48,7 +53,9 @@ def simuler(
         z = rng.standard_normal((nb_trajectoires, k))
         w = rng.chisquare(DDL_STUDENT, nb_trajectoires) / DDL_STUDENT
         chocs = np.einsum("nij,nj->ni", L, z) * (facteur / np.sqrt(w))[:, None]
-        y = B[:, 0, :] + np.einsum("nj,njk->nk", y, B[:, 1:, :]) + chocs
+        y = B[:, 0, :] + np.einsum("nj,njk->nk", y, B[:, 1 : 1 + k, :]) + chocs
+        if m:
+            y = y + np.einsum("nj,njk->nk", exogenes[:, h, :], B[:, 1 + k :, :])
         trajectoires[:, h, :] = y
 
     for j, nom in enumerate(NOMS):
@@ -68,8 +75,18 @@ def resumer(trajectoires: np.ndarray, iso3: str, premiere_annee: int) -> pd.Data
     return pd.DataFrame(lignes)
 
 
-def probabilites(trajectoires: np.ndarray, iso3: str, premiere_annee: int) -> pd.DataFrame:
+def probabilites(
+    trajectoires: np.ndarray, iso3: str, premiere_annee: int, crises: np.ndarray | None = None
+) -> pd.DataFrame:
     lignes = []
+    horizon = trajectoires.shape[1]
+    periode = f"{premiere_annee}-{premiere_annee + horizon - 1}"
+    if crises is not None:
+        for h in range(horizon):
+            lignes.append({"iso3": iso3, "annee": premiere_annee + h, "evenement": "Crise politique (coup ou tentative)",
+                           "probabilite": (crises[:, h] > 0).mean()})
+        lignes.append({"iso3": iso3, "annee": periode, "evenement": "Crise politique, au moins une année",
+                       "probabilite": (crises > 0).any(axis=1).mean()})
     for nom, sens, seuil, libelle in EVENEMENTS:
         valeurs = trajectoires[:, :, NOMS.index(nom)]
         touche = valeurs < seuil if sens == "<" else valeurs > seuil

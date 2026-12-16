@@ -86,14 +86,14 @@ def previsions_fmi(dossier_propre: Path) -> pd.DataFrame:
     return fmi.assign(variable=fmi["indicateur"].map(correspondance))[["iso3", "annee", "variable", "valeur"]]
 
 
-def paires_consecutives(serie: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
-    """À partir du panel d'un pays (index = année, variables transformées), renvoie (Y_t, Y_{t-1})
+def paires_consecutives(serie: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """À partir du panel d'un pays (index = année, variables transformées), renvoie (Y_t, Y_{t-1}, t)
     pour les seules années où t et t-1 sont complètes. Les trous ne créent pas de fausses transitions."""
     complet = serie.dropna()
     annees = complet.index.to_numpy()
     valeurs = complet.to_numpy(dtype=float)
     garde = np.flatnonzero(np.diff(annees) == 1)
-    return valeurs[garde + 1], valeurs[garde]
+    return valeurs[garde + 1], valeurs[garde], annees[garde + 1]
 
 
 def panel_transforme(panel: pd.DataFrame) -> pd.DataFrame:

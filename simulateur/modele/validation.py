@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 
 from simulateur.modele.donnees import NOMS
+from simulateur.modele.exogenes import Contexte
 from simulateur.modele.preparation import ajuster
 from simulateur.modele.simulation import simuler
 
@@ -38,21 +39,29 @@ def backtester(
     derniere_origine: int | None = None,
     horizon: int = 1,
     nb_trajectoires: int = 2000,
+    contexte: Contexte | None = None,
     **options,
 ) -> pd.DataFrame:
-    """Renvoie une ligne par (origine, pays, horizon, variable) avec la prévision et la réalisation."""
+    """Renvoie une ligne par (origine, pays, horizon, variable) avec la prévision et la réalisation.
+
+    Avec un contexte, les exogènes futures (prix, crises) sont SIMULÉES comme en conditions réelles :
+    le modèle ne connaît pas à l'avance les coups d'État ni les krachs de l'année suivante."""
     annees = panel.index.get_level_values("annee")
     derniere_origine = derniere_origine or int(annees.max()) - 1
     lignes = []
     for origine in range(premiere_origine, derniere_origine + 1):
+        ctx = contexte.restreindre(origine) if contexte is not None else None
         try:
-            modele = ajuster(panel, jusqu_a=origine, **options)
+            modele = ajuster(panel, jusqu_a=origine, contexte=ctx, **options)
         except ValueError:
             continue
         for iso3, post in modele.pays.items():
             if post.derniere_annee != origine:
                 continue  # on ne prévoit qu'à partir d'une année d'origine complète
-            traj = simuler(modele, iso3, horizon, nb_trajectoires, nb_parametres=200, graine=origine)
+            exo = None
+            if ctx is not None:
+                exo = ctx.simuler(iso3, origine, horizon, nb_trajectoires, np.random.default_rng(origine + 1))
+            traj = simuler(modele, iso3, horizon, nb_trajectoires, nb_parametres=200, graine=origine, exogenes=exo)
             for h in range(1, horizon + 1):
                 cible = (iso3, origine + h)
                 if cible not in panel.index:

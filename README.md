@@ -170,6 +170,43 @@ python -m simulateur.prevision           # sur les vraies données, après la ph
 
 **Backtesting.** Pour chaque année depuis 2010, le modèle est ré-estimé avec les seules données disponibles à cette date. Ses prévisions sont ensuite comparées aux valeurs réellement observées. C'est cette table qui dit si la promesse « 90 % » est tenue.
 
+### Phase 3 : géopolitique, ressources rares et scénarios (disponible)
+
+```bash
+python -m simulateur.collecte --source coups                              # base des coups d'État
+python -m simulateur.prevision --demo --scenario cobalt=-30 crise:COD=2027  # test sur données FICTIVES
+python -m simulateur.prevision --scenario petrole=-25                     # sur les vraies données
+```
+
+Le modèle devient un **VARX** : deux variables exogènes s'ajoutent à la dynamique macroéconomique.
+
+**1. Indice de prix des matières exportées** (`simulateur/modele/ressources.py`).
+- **Calcul.** Pour chaque pays, l'indice vaut TE = 100 × Σ w × Δlog(prix). Le poids w est la part de chaque matière (pétrole, cobalt, cuivre, or, bauxite, cacao…) dans ses exportations de biens.
+- **Simulation des prix.** Les prix futurs suivent une marche aléatoire à chocs de Student, avec des corrélations entre matières d'un même groupe : énergie, métaux, métaux précieux, agriculture.
+- **Source des prix.** Les prix historiques sont lus dans `data/propre/prix_matieres.csv` ou `data/externes/prix_matieres.csv`, au format `annee,matiere,prix`. On peut les extraire du *Pink Sheet* annuel de la Banque mondiale. Le cobalt, le lithium, le manganèse et l'uranium n'y figurent pas : il faut une autre source, sinon des volatilités par défaut sont utilisées.
+- ⚠️ **Parts indicatives.** Les parts d'exportation de `EXPOSITIONS` sont des **ordres de grandeur indicatifs**. Elles sont à remplacer par des parts calculées sur UN Comtrade.
+
+**2. Risque de crise politique** (`simulateur/modele/geopolitique.py`).
+- **Modèle.** Probabilité annuelle d'un coup d'État ou d'une tentative, estimée par régression logistique bayésienne. Deux facteurs : la stabilité politique (WGI, collectée en phase 1) et la survenue d'une crise dans les 5 années précédentes (le « piège des coups d'État »).
+- **Données.** La base est celle de Powell & Thyne, avec les 54 pays africains.
+- **Repli.** Sans historique, le modèle s'appuie sur un a priori : environ 2 % par an pour un pays stable, 11 % pour un pays très instable, 25 % après une crise récente.
+
+**Estimation des effets.** L'effet de chaque exogène sur la croissance, l'inflation et le compte courant est estimé avec mise en commun entre pays, et ancré sur des valeurs par défaut. Sans données de prix ou de crises, le modèle reste donc utilisable.
+
+**Backtesting honnête.** Lors de la validation, les prix et les crises futurs sont **simulés**, pas lus dans les données. Le modèle ne connaît pas à l'avance le coup d'État ou le krach de l'année suivante.
+
+**Scénarios.** `--scenario` impose des hypothèses : `cobalt=-30` (prix en baisse de 30 % la première année) ou `crise:COD=2027` (crise forcée cette année-là). Les mêmes tirages aléatoires servent à la référence et au scénario : les écarts mesurent donc uniquement l'effet des hypothèses.
+
+**Nouvelles sorties :**
+| Fichier | Contenu |
+|---|---|
+| `scenario_<nom>_previsions.csv` | Médianes de référence et du scénario, et leur écart |
+| `scenario_<nom>_probabilites.csv` | Probabilités d'événements, référence et scénario |
+| `graphiques/<ISO3>_<nom>.png` | Graphiques en éventail du scénario |
+| `effets_exogenes.csv` | Effets estimés des prix et des crises sur chaque variable |
+| `modele_risque_politique.csv` | Coefficients du modèle de crise politique |
+| `probabilites.csv` | Ajout de la probabilité de crise politique, par année et sur la période |
+
 ## 8. Feuille de route
 
 | Phase | Durée indicative | Livrable |

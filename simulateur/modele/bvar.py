@@ -1,11 +1,14 @@
-"""VAR(1) bayésien hiérarchique (empirical Bayes) avec a priori conjugué Normal-Inverse-Wishart.
+"""VARX(1) bayésien hiérarchique (empirical Bayes) avec a priori conjugué Normal-Inverse-Wishart.
 
-Modèle pour le pays i :  y_t = c_i + A_i y_{t-1} + e_t,  e_t ~ Student-t(Σ_i)
+Modèle pour le pays i :  y_t = c_i + A_i y_{t-1} + Γ_i x_t + e_t,  e_t ~ Student-t(Σ_i)
 
-Mise en commun de l'information (« pooling ») : l'a priori sur (c_i, A_i) est centré sur
-l'estimation commune à tous les pays. Un pays aux séries courtes ou bruitées est donc
-ramené vers la dynamique moyenne africaine ; un pays aux longues séries garde la sienne.
-Le paramètre `lambda_lags` règle cette force de rappel (petit = plus de mise en commun).
+- y_t : variables macro (croissance, inflation, compte courant), transformées.
+- x_t : variables exogènes (phase 3) : indice de prix des matières exportées, crise politique.
+
+Mise en commun de l'information (« pooling ») : l'a priori sur (c_i, A_i, Γ_i) est centré sur
+l'estimation commune à tous les pays. Cette estimation commune est elle-même ancrée sur des
+valeurs par défaut issues de la littérature pour Γ : sans historique de crises ou de prix,
+le modèle retombe sur ces valeurs au lieu d'échouer.
 
 L'a priori conjugué donne un a posteriori exact, sans MCMC :
     B | Σ ~ MN(B_n, Ω_n, Σ),   Σ ~ IW(S_n, ν_n)
@@ -21,8 +24,8 @@ from scipy import stats
 
 @dataclass
 class Posterieur:
-    B_n: np.ndarray  # (1+k) × k : constante puis coefficients de y_{t-1}
-    Omega_n: np.ndarray  # (1+k) × (1+k)
+    B_n: np.ndarray  # (1+k+m) × k : constante, coefficients de y_{t-1}, puis de x_t
+    Omega_n: np.ndarray
     S_n: np.ndarray  # k × k
     nu_n: float
     nb_obs: int
@@ -30,8 +33,24 @@ class Posterieur:
     derniere_annee: int
 
 
-def _regresseurs(y_prec: np.ndarray) -> np.ndarray:
-    return np.column_stack([np.ones(len(y_prec)), y_prec])
+@dataclass
+class AprioriExogenes:
+    """Effet a priori des exogènes : moyenne (m × k) et écart-type relatif (m,), exprimé en
+    multiples de l'écart-type des chocs de chaque variable (contrainte de l'a priori conjugué)."""
+
+    moyenne: np.ndarray
+    ecart_type_relatif: np.ndarray
+
+    @classmethod
+    def vide(cls, k: int) -> "AprioriExogenes":
+        return cls(np.zeros((0, k)), np.zeros(0))
+
+
+def regresseurs(y_prec: np.ndarray, x: np.ndarray | None = None) -> np.ndarray:
+    colonnes = [np.ones(len(y_prec)), y_prec]
+    if x is not None and x.shape[1]:
+        colonnes.append(x)
+    return np.column_stack(colonnes)
 
 
 @dataclass
@@ -39,41 +58,68 @@ class BVARHierarchique:
     lambda_lags: float = 0.25
     variance_constante: float = 10.0
     nb_obs_min: int = 8
+    apriori_exogenes: AprioriExogenes | None = None
     pays: dict[str, Posterieur] = field(default_factory=dict)
     B_commun: np.ndarray | None = None
 
-    def ajuster(self, donnees: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray, int]]) -> "BVARHierarchique":
-        """`donnees[iso3] = (Y, Y_prec, y_derniere, annee_derniere)` en variables transformées."""
+    @property
+    def nb_exogenes(self) -> int:
+        return 0 if self.apriori_exogenes is None else len(self.apriori_exogenes.ecart_type_relatif)
+
+    def ajuster(self, donnees: dict) -> "BVARHierarchique":
+        """`donnees[iso3] = (Y, Y_prec, X_exo, y_derniere, annee_derniere)` ; X_exo peut être None."""
         utilisables = {p: d for p, d in donnees.items() if len(d[0]) >= self.nb_obs_min}
         if not utilisables:
             raise ValueError(f"Aucun pays n'a au moins {self.nb_obs_min} années consécutives complètes.")
+        k = next(iter(utilisables.values()))[0].shape[1]
+        if self.apriori_exogenes is None:
+            self.apriori_exogenes = AprioriExogenes.vide(k)
+        m = self.nb_exogenes
 
-        # 1. Estimation commune (a priori) : MCO groupés sur tous les pays.
+        def X_de(d):
+            return regresseurs(d[1], d[2] if m else None)
+
         Y_tous = np.vstack([d[0] for d in utilisables.values()])
-        X_tous = _regresseurs(np.vstack([d[1] for d in utilisables.values()]))
-        k = Y_tous.shape[1]
-        self.B_commun = np.linalg.lstsq(X_tous, Y_tous, rcond=None)[0]
-        residus = Y_tous - X_tous @ self.B_commun
-        variances = residus.var(axis=0, ddof=X_tous.shape[1])
+        X_tous = np.vstack([X_de(d) for d in utilisables.values()])
 
-        # 2. A priori Normal-Inverse-Wishart centré sur l'estimation commune.
-        # Les coefficients sont mis à l'échelle des variables (comme dans l'a priori de Minnesota).
+        # Échelle des chocs : résidus d'un AR(1) groupé (sans exogènes), robuste aux colonnes vides.
+        X_ar = X_tous[:, : 1 + k]
+        residus = Y_tous - X_ar @ np.linalg.lstsq(X_ar, Y_tous, rcond=None)[0]
+        variances = residus.var(axis=0, ddof=X_ar.shape[1])
         echelle = np.sqrt(variances)
-        Omega_0 = np.diag(np.concatenate([[self.variance_constante**2], (self.lambda_lags / echelle) ** 2]))
+
+        # 1. Estimation commune : régression groupée, ancrée sur les valeurs par défaut pour Γ
+        #    (a priori quasi plat sur la constante et la dynamique).
+        B_defaut = np.vstack([np.zeros((1 + k, k)), self.apriori_exogenes.moyenne])
+        prec_commune = np.diag(
+            np.concatenate([np.full(1 + k, 1e-6), 1 / (self.apriori_exogenes.ecart_type_relatif * echelle.mean()) ** 2])
+        )
+        self.B_commun = np.linalg.solve(prec_commune + X_tous.T @ X_tous, prec_commune @ B_defaut + X_tous.T @ Y_tous)
+
+        # 2. A priori Normal-Inverse-Wishart centré sur l'estimation commune (échelle de Minnesota).
+        Omega_0 = np.diag(
+            np.concatenate(
+                [
+                    [self.variance_constante**2],
+                    (self.lambda_lags / echelle) ** 2,
+                    self.apriori_exogenes.ecart_type_relatif**2,
+                ]
+            )
+        )
         Omega_0_inv = np.linalg.inv(Omega_0)
         nu_0 = k + 3
         S_0 = np.diag(variances) * (nu_0 - k - 1)
 
         # 3. A posteriori conjugué, pays par pays.
         self.pays = {}
-        for iso3, (Y, Y_prec, y_derniere, annee_derniere) in utilisables.items():
-            X = _regresseurs(Y_prec)
+        for iso3, d in utilisables.items():
+            Y, X = d[0], X_de(d)
             precision = Omega_0_inv + X.T @ X
             Omega_n = np.linalg.inv(precision)
             B_n = Omega_n @ (Omega_0_inv @ self.B_commun + X.T @ Y)
             S_n = S_0 + Y.T @ Y + self.B_commun.T @ Omega_0_inv @ self.B_commun - B_n.T @ precision @ B_n
             S_n = (S_n + S_n.T) / 2
-            self.pays[iso3] = Posterieur(B_n, Omega_n, S_n, nu_0 + len(Y), len(Y), y_derniere, annee_derniere)
+            self.pays[iso3] = Posterieur(B_n, Omega_n, S_n, nu_0 + len(Y), len(Y), d[-2], d[-1])
         return self
 
     def tirer_parametres(self, iso3: str, nb: int, rng: np.random.Generator, essais_max: int = 50):
@@ -88,7 +134,7 @@ class BVARHierarchique:
             tentatives += 1
             Sigma = np.atleast_2d(stats.invwishart.rvs(df=post.nu_n, scale=post.S_n, random_state=rng))
             B = post.B_n + L_omega @ rng.standard_normal(post.B_n.shape) @ np.linalg.cholesky(Sigma).T
-            if np.max(np.abs(np.linalg.eigvals(B[1:]))) < 1 or tentatives > nb * essais_max:
+            if np.max(np.abs(np.linalg.eigvals(B[1 : 1 + k]))) < 1 or tentatives > nb * essais_max:
                 Bs.append(B)
                 Sigmas.append(Sigma)
         return np.array(Bs), np.array(Sigmas).reshape(nb, k, k)

@@ -18,7 +18,7 @@ from pathlib import Path
 import pandas as pd
 
 from simulateur import config, qualite
-from simulateur.ingestion import banque_mondiale, fmi
+from simulateur.ingestion import banque_mondiale, coups, fmi
 from simulateur.ingestion.http import creer_session
 
 
@@ -81,6 +81,17 @@ def executer(
             print(f"  {len(table)} observations dont {nb_prev} prévisions FMI.\n" + qualite.resume_texte(rapport))
         toutes_erreurs["fmi"] = erreurs
 
+    if "coups" in sources:
+        print("Coups d'État (Powell & Thyne)…")
+        try:
+            table = coups.telecharger(session)
+        except Exception as exc:  # noqa: BLE001 - source facultative, on signale et on continue
+            toutes_erreurs["coups"] = {"powell_thyne": str(exc)}
+        else:
+            table.to_parquet(dossier_propre / "coups.parquet", index=False)
+            print(f"  {len(table)} années de crise dans {table['iso3'].nunique()} pays africains.")
+            toutes_erreurs["coups"] = {}
+
     for source, erreurs in toutes_erreurs.items():
         for code, message in erreurs.items():
             print(f"ERREUR {source} / {code} : {message}", file=sys.stderr)
@@ -89,17 +100,18 @@ def executer(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Collecte des données macroéconomiques (phase 1).")
-    parser.add_argument("--source", choices=["banque_mondiale", "fmi", "toutes"], default="toutes")
+    parser.add_argument("--source", choices=["banque_mondiale", "fmi", "coups", "toutes"], default="toutes")
     parser.add_argument("--pays", nargs="+", default=list(config.PAYS_PILOTES), help="Codes ISO3")
     parser.add_argument("--annee-debut", type=int, default=config.ANNEE_DEBUT)
     parser.add_argument("--annee-fin", type=int, default=date.today().year - 1)
     args = parser.parse_args(argv)
 
-    sources = ["banque_mondiale", "fmi"] if args.source == "toutes" else [args.source]
+    sources = ["banque_mondiale", "fmi", "coups"] if args.source == "toutes" else [args.source]
     pays = [p.upper() for p in args.pays]
     erreurs = executer(sources, pays, args.annee_debut, args.annee_fin)
     nb_attendus = sum(
-        len(config.INDICATEURS_BANQUE_MONDIALE if s == "banque_mondiale" else config.INDICATEURS_FMI) for s in sources
+        {"banque_mondiale": len(config.INDICATEURS_BANQUE_MONDIALE), "fmi": len(config.INDICATEURS_FMI), "coups": 1}[s]
+        for s in sources
     )
     nb_erreurs = sum(len(e) for e in erreurs.values())
     if nb_erreurs == nb_attendus:

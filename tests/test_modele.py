@@ -19,10 +19,11 @@ def test_transformation_inflation_reversible():
 
 def test_paires_consecutives_ignorent_les_trous():
     serie = pd.DataFrame({"a": [1.0, 2.0, np.nan, 4.0, 5.0, 6.0]}, index=[2000, 2001, 2002, 2003, 2004, 2006])
-    Y, Y_prec = donnees.paires_consecutives(serie)
+    Y, Y_prec, annees = donnees.paires_consecutives(serie)
     # 2001←2000 et 2004←2003 seulement : 2002 manque, 2006 ne suit pas 2004.
     np.testing.assert_array_equal(Y.ravel(), [2.0, 5.0])
     np.testing.assert_array_equal(Y_prec.ravel(), [1.0, 4.0])
+    np.testing.assert_array_equal(annees, [2001, 2004])
 
 
 def _simuler_var(c, A, Sigma, T, rng):
@@ -41,7 +42,7 @@ def test_bvar_retrouve_la_dynamique_sur_des_series_longues():
     entrees = {}
     for p in range(4):
         y = _simuler_var(c, A, Sigma, 400, rng)
-        entrees[f"P{p}"] = (y[1:], y[:-1], y[-1], 2000)
+        entrees[f"P{p}"] = (y[1:], y[:-1], None, y[-1], 2000)
     modele = BVARHierarchique().ajuster(entrees)
     B = modele.pays["P0"].B_n
     np.testing.assert_allclose(B[1:].T, A, atol=0.12)
@@ -53,9 +54,9 @@ def test_bvar_retrouve_la_dynamique_sur_des_series_longues():
 def test_mise_en_commun_rapproche_un_pays_court_de_la_moyenne():
     rng = np.random.default_rng(2)
     c, A, Sigma = np.array([3.0]), np.array([[0.6]]), np.array([[1.0]])
-    entrees = {f"L{p}": (y[1:], y[:-1], y[-1], 2000) for p in range(5) for y in [_simuler_var(c, A, Sigma, 200, rng)]}
+    entrees = {f"L{p}": (y[1:], y[:-1], None, y[-1], 2000) for p in range(5) for y in [_simuler_var(c, A, Sigma, 200, rng)]}
     court = _simuler_var(np.array([3.0]), np.array([[-0.3]]), Sigma, 9, rng)
-    entrees["COURT"] = (court[1:], court[:-1], court[-1], 2000)
+    entrees["COURT"] = (court[1:], court[:-1], None, court[-1], 2000)
     fort = BVARHierarchique(lambda_lags=0.05).ajuster(entrees).pays["COURT"].B_n[1, 0]
     faible = BVARHierarchique(lambda_lags=5.0).ajuster(entrees).pays["COURT"].B_n[1, 0]
     # Plus la mise en commun est forte, plus le coefficient du pays court se rapproche de 0,6.

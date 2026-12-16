@@ -1,9 +1,9 @@
 """Données FICTIVES pour tester la chaîne de modélisation sans accès aux API.
 
-Les séries ont des ordres de grandeur plausibles (croissance, inflation, compte courant),
-avec un choc commun en 2020 et des épisodes de crise, mais elles NE SONT PAS RÉELLES.
-Elles sont écrites au même format que la phase 1 : tout le reste du code les traite
-exactement comme les vraies données.
+Les séries ont des ordres de grandeur plausibles, avec un choc commun en 2020, des prix de
+matières premières, des scores de stabilité et des coups d'État simulés. Elles NE SONT PAS
+RÉELLES. Elles sont écrites aux mêmes formats que les phases 1 et 3 : le reste du code les
+traite exactement comme les vraies données.
 """
 
 from __future__ import annotations
@@ -14,57 +14,77 @@ import numpy as np
 import pandas as pd
 
 from simulateur.config import PAYS_PILOTES
+from simulateur.modele import ressources
 from simulateur.modele.donnees import VARIABLES
+from simulateur.modele.geopolitique import ModeleRisque
 
-# Moyennes de long terme fictives : (croissance %, inflation %, compte courant % PIB)
+# Moyennes de long terme fictives : (croissance %, inflation %, compte courant % PIB, stabilité WGI)
 PROFILS = {
-    "CIV": (5.0, 2.5, -3.0),
-    "BFA": (4.5, 2.5, -5.0),
-    "NGA": (3.5, 14.0, 1.0),
-    "COD": (4.0, 25.0, -4.0),
-    "ZAF": (2.0, 6.0, -2.0),
-    "ETH": (7.0, 12.0, -6.0),
-    "MAR": (3.5, 1.8, -3.0),
-    "GIN": (4.5, 12.0, -10.0),
+    "CIV": (5.0, 2.5, -3.0, -0.9),
+    "BFA": (4.5, 2.5, -5.0, -1.4),
+    "NGA": (3.5, 14.0, 1.0, -1.9),
+    "COD": (4.0, 25.0, -4.0, -2.1),
+    "ZAF": (2.0, 6.0, -2.0, -0.2),
+    "ETH": (7.0, 12.0, -6.0, -1.5),
+    "MAR": (3.5, 1.8, -3.0, -0.4),
+    "GIN": (4.5, 12.0, -10.0, -1.0),
 }
+EFFET_PRIX = (0.06, -0.02, 0.25)  # par point d'indice de termes de l'échange
+EFFET_CRISE = (-3.0, 3.0, -0.8)  # coup réussi (inflation en points de log)
 
 
-def generer(annee_debut: int = 1990, annee_fin: int = 2025, graine: int = 42) -> pd.DataFrame:
+def _prix(annees: np.ndarray, rng: np.random.Generator) -> pd.DataFrame:
+    matieres = sorted({c for poids in ressources.EXPOSITIONS.values() for c in poids})
+    vols, corr = ressources.parametres_prix(None, matieres)
+    dlog = rng.standard_normal((len(annees), len(matieres))) @ np.linalg.cholesky(corr).T * vols
+    log_prix = np.log(100) + np.cumsum(dlog, axis=0)
+    return pd.DataFrame(np.exp(log_prix), index=annees, columns=matieres)
+
+
+def generer(annee_debut: int = 1990, annee_fin: int = 2025, graine: int = 42) -> dict[str, pd.DataFrame]:
     rng = np.random.default_rng(graine)
     annees = np.arange(annee_debut, annee_fin + 1)
-    lignes = []
+    prix = _prix(annees, rng)
+    te = ressources.indice_termes_echange(np.log(prix), ressources.EXPOSITIONS).set_index(["iso3", "annee"])
+    risque = ModeleRisque()
+    lignes, coups = [], []
     for iso3 in PAYS_PILOTES:
-        croissance_moy, inflation_moy, cc_moy = PROFILS[iso3]
-        g, pi, cc = croissance_moy, np.log1p(inflation_moy / 100), cc_moy
+        croissance_moy, inflation_moy, cc_moy, pv_moy = PROFILS[iso3]
+        pi_moy = np.log1p(inflation_moy / 100)
+        g, pi, cc, pv, derniere_crise = croissance_moy, pi_moy, cc_moy, pv_moy, -100
         for annee in annees:
-            choc_g = rng.standard_t(4) * 1.8
-            choc_pi = rng.standard_t(4) * 0.04
-            if annee == 2020:
-                choc_g -= 5.0
-            if rng.random() < 0.03:  # crise rare : chute de croissance et poussée d'inflation
-                choc_g -= 6.0
-                choc_pi += 0.3
-            g = croissance_moy + 0.4 * (g - croissance_moy) + choc_g
-            pi = np.log1p(inflation_moy / 100) + 0.6 * (pi - np.log1p(inflation_moy / 100)) + choc_pi
-            cc = cc_moy + 0.6 * (cc - cc_moy) + 0.15 * (g - croissance_moy) + rng.normal(0, 2.0)
+            crise = 0.0
+            if annee > annee_debut and rng.random() < risque.probabilite(pv, annee - derniere_crise <= 5):
+                crise, derniere_crise = (1.0 if rng.random() < 0.6 else 0.5), annee
+                coups.append({"iso3": iso3, "annee": int(annee), "crise_politique": crise})
+            tot = te["termes_echange"].get((iso3, annee), 0.0)
+            choc_g = rng.standard_t(4) * 1.6 - (5.0 if annee == 2020 else 0.0)
+            g = croissance_moy + 0.4 * (g - croissance_moy) + EFFET_PRIX[0] * tot + EFFET_CRISE[0] * crise + choc_g
+            pi = pi_moy + 0.6 * (pi - pi_moy) + (EFFET_PRIX[1] * tot + EFFET_CRISE[1] * crise) / 100
+            pi += rng.standard_t(4) * 0.04
+            cc = cc_moy + 0.6 * (cc - cc_moy) + EFFET_PRIX[2] * tot + EFFET_CRISE[2] * crise + rng.normal(0, 1.8)
+            pv = pv_moy + 0.7 * (pv - pv_moy) - 0.5 * crise + rng.normal(0, 0.2)
             valeurs = {"croissance": g, "inflation": 100 * np.expm1(pi), "compte_courant": cc}
             for v in VARIABLES:
-                if rng.random() < 0.04:  # quelques valeurs manquantes, comme dans la réalité
-                    continue
-                lignes.append(
-                    {
-                        "iso3": iso3,
-                        "indicateur": v.code_bm,
-                        "annee": int(annee),
-                        "valeur": float(valeurs[v.nom]),
-                        "source": "DEMO_FICTIF",
-                    }
-                )
-    return pd.DataFrame(lignes)
+                if rng.random() > 0.04:  # quelques valeurs manquantes, comme dans la réalité
+                    lignes.append(
+                        {"iso3": iso3, "indicateur": v.code_bm, "annee": int(annee), "valeur": float(valeurs[v.nom])}
+                    )
+            if annee >= 1996:  # le WGI commence en 1996
+                lignes.append({"iso3": iso3, "indicateur": "PV.EST", "annee": int(annee), "valeur": float(pv)})
+    macro = pd.DataFrame(lignes).assign(source="DEMO_FICTIF")
+    prix_long = prix.rename_axis("annee").reset_index().melt(id_vars="annee", var_name="matiere", value_name="prix")
+    return {
+        "banque_mondiale": macro,
+        "coups": pd.DataFrame(coups, columns=["iso3", "annee", "crise_politique"]),
+        "prix": prix_long,
+    }
 
 
 def ecrire(dossier_propre: Path, **options) -> Path:
     dossier_propre.mkdir(parents=True, exist_ok=True)
-    chemin = dossier_propre / "banque_mondiale.parquet"
-    generer(**options).to_parquet(chemin, index=False)
-    return chemin
+    tables = generer(**options)
+    tables["banque_mondiale"].to_parquet(dossier_propre / "banque_mondiale.parquet", index=False)
+    tables["coups"].to_parquet(dossier_propre / "coups.parquet", index=False)
+    tables["prix"].to_csv(dossier_propre / "prix_matieres.csv", index=False)
+    return dossier_propre
