@@ -128,6 +128,24 @@ Simulateur-quantique-Afrique/
 
 **Résultats affichés :** graphiques en éventail (*fan charts*), carte de l'Afrique colorée selon le risque, fiche pays, probabilités d'événements et décomposition des facteurs de risque.
 
+### Phase 1 : collecte des données (disponible)
+
+```bash
+pip install -r requirements.txt
+python -m simulateur.collecte            # Banque mondiale + FMI, 8 pays pilotes, depuis 1990
+python -m pytest                         # tests (sans réseau)
+```
+
+| Élément | Contenu |
+|---|---|
+| `simulateur/config.py` | Pays pilotes et catalogue des indicateurs : 20 de la Banque mondiale (macro, ressources naturelles, gouvernance WGI) et 5 du FMI (WEO) |
+| `simulateur/ingestion/` | Clients des API Banque mondiale (v2) et FMI (DataMapper) |
+| `simulateur/qualite.py` | Rapport de couverture par pays et par indicateur |
+| `data/brut/<source>/<date>/` | Réponses brutes archivées, pour la traçabilité |
+| `data/propre/` | Tables Parquet au format long (`iso3, indicateur, annee, valeur`), catalogue et rapports de couverture |
+
+Les séries du FMI contiennent ses **prévisions officielles**. Chaque collecte est enregistrée dans un fichier daté (`fmi_weo_AAAA-MM-JJ.parquet`). On constitue ainsi l'historique des prévisions du FMI, qui servira de référence à battre lors de la validation.
+
 ## 8. Feuille de route
 
 | Phase | Durée indicative | Livrable |
