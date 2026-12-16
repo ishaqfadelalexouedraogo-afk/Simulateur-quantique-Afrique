@@ -1,0 +1,156 @@
+# Simulateur probabiliste des économies africaines
+
+> **Formulation du projet.** Un outil de prévision probabiliste qui estime, pour chaque pays africain, la **distribution des évolutions économiques possibles** (croissance, inflation, dette, change, balance courante) à horizon 1 à 5 ans. Il combine les données macroéconomiques, le contexte géopolitique, la dépendance aux ressources rares et les anticipations des agents. Ses intervalles de confiance à 90 % sont **calibrés et vérifiés** par des tests sur le passé (backtesting).
+
+---
+
+## 1. Problème adressé
+
+Les prévisions sur l'Afrique (FMI, Banque mondiale, BAD) donnent en général **un seul chiffre** par pays et par an. Elles ont deux limites :
+
+- **Elles ignorent l'incertitude.** Un pays exportateur de cobalt sous tension politique n'a pas le même risque qu'une économie diversifiée et stable, même si leur croissance prévue est identique.
+- **Elles intègrent mal les chocs propres au continent** : coups d'État, conflits, chutes des prix des matières premières, sécheresses, crises de dette, sanctions régionales (CEDEAO, UEMOA, CEMAC).
+
+Le projet répond à la question : *« Quelle est la probabilité que l'économie du pays X évolue de telle manière, et quels facteurs font varier cette probabilité ? »*
+
+## 2. Reformuler l'objectif des « 90 % »
+
+L'objectif « prédire à 90 % » doit être formulé avec précision, sinon il est irréaliste et impossible à vérifier.
+
+| Formulation | Réaliste ? | Pourquoi |
+|---|---|---|
+| « Le modèle a raison 90 % du temps sur le chiffre exact du PIB » | ❌ Non | Même le FMI se trompe souvent de plusieurs points de croissance en Afrique : données révisées, secteur informel important, chocs imprévisibles. |
+| « Le modèle prédit la tendance (hausse/baisse) dans 90 % des cas » | ⚠️ Difficile | C'est possible à 1 an pour certaines variables, mais pas de manière générale. |
+| **« Les intervalles de confiance à 90 % du modèle contiennent la valeur réelle dans 90 % des cas »** | ✅ **Oui** | C'est la **calibration**. Elle est mesurable, vérifiable et constitue la norme scientifique. |
+
+**Objectif retenu :** produire des prévisions probabilistes **calibrées à 90 %**. Le second objectif est d'être **plus précis** que deux références :
+1. le modèle naïf (« l'an prochain ressemble à cette année ») ;
+2. les prévisions du FMI (*World Economic Outlook*).
+
+## 3. Périmètre
+
+- **Pays :** les 54 pays africains, en commençant par un **MVP de 5 à 8 pays pilotes** aux profils variés. Exemple : Côte d'Ivoire (diversifiée, UEMOA), Burkina Faso (or, instabilité sécuritaire), Nigeria (pétrole, change flottant), RDC (cobalt, cuivre), Afrique du Sud (platine, économie avancée), Éthiopie (dette, conflit), Maroc (phosphates), Guinée (bauxite).
+- **Horizons :** trimestriel (*nowcasting*), 1 an, 3 ans, 5 ans.
+- **Variables prédites :**
+  - croissance du PIB réel ;
+  - inflation ;
+  - solde budgétaire et dette publique (% du PIB) ;
+  - taux de change ;
+  - balance courante et réserves de change ;
+  - probabilité d'événements extrêmes : récession, crise de dette, dévaluation, hyperinflation.
+
+## 4. Les trois piliers de données
+
+### 4.1 Macroéconomie
+| Source | Contenu |
+|---|---|
+| Banque mondiale – *World Development Indicators* | PIB, population, commerce, dette |
+| FMI – *WEO*, *IFS*, *DSA* | Séries macro, prévisions officielles (référence à battre), analyses de viabilité de la dette |
+| Banque africaine de développement (BAD) | Perspectives économiques en Afrique |
+| BCEAO, BEAC, banques centrales nationales | Monnaie, crédit, taux directeurs |
+| Instituts nationaux de statistique | Comptes nationaux, prix à la consommation |
+| UN Comtrade / CNUCED | Structure des exportations et importations |
+
+### 4.2 Contexte géopolitique et institutionnel
+| Source | Contenu |
+|---|---|
+| ACLED, UCDP | Conflits et violences géolocalisés (données mensuelles) |
+| V-Dem, Worldwide Governance Indicators | Qualité des institutions, démocratie, corruption |
+| Bases de données des coups d'État (Powell & Thyne) | Historique des coups d'État et des tentatives |
+| GDELT | Tonalité de l'actualité, tensions diplomatiques (presque en temps réel) |
+| Calendriers électoraux, sanctions CEDEAO/UA, accords (ZLECAf, AES) | Événements programmés et chocs régionaux |
+| Données climatiques (FAO, CHIRPS, EM-DAT) | Sécheresses, inondations, rendements agricoles |
+
+### 4.3 Ressources rares et matières premières
+| Ressource | Pays clés (exemples) |
+|---|---|
+| Cobalt, cuivre, coltan | RDC, Zambie |
+| Lithium | Zimbabwe, Mali, Namibie |
+| Manganèse | Gabon, Afrique du Sud |
+| Platine, palladium | Afrique du Sud, Zimbabwe |
+| Graphite | Mozambique, Madagascar, Tanzanie |
+| Bauxite | Guinée |
+| Uranium | Niger, Namibie |
+| Terres rares | Malawi, Burundi, Afrique du Sud |
+| Or, pétrole, gaz | Ghana, Burkina Faso, Mali, Nigeria, Angola, Algérie, Sénégal… |
+
+Sources : USGS *Mineral Commodity Summaries*, ITIE (EITI), Banque mondiale *Pink Sheet* (prix mensuels), AIE (demande liée à la transition énergétique).
+
+**Indicateurs construits :**
+- **dépendance** : part des ressources dans les exportations et les recettes fiscales ;
+- **exposition au prix** : sensibilité du PIB et du budget à une variation de 10 % du prix de chaque matière ;
+- **criticité stratégique** : part du pays dans l'offre mondiale et intérêt des grandes puissances (Chine, UE, États-Unis, Russie, pays du Golfe).
+
+## 5. Méthodologie : anticipations et lois de probabilité
+
+### 5.1 Intégrer les anticipations
+- **Anticipations de marché** : prix à terme des matières premières, *spreads* des eurobonds africains, CDS souverains, taux de change parallèles.
+- **Anticipations institutionnelles** : consensus FMI, BAD et agences de notation (Moody's, S&P, Fitch).
+- **Anticipations des agents** : enquêtes de conjoncture, inflation anticipée.
+- **Modélisation** : comparer les anticipations adaptatives (fondées sur le passé) et rationnelles (fondées sur l'information disponible). L'écart entre anticipations et réalisations devient lui-même un signal.
+
+### 5.2 Modèles probabilistes (approche par ensemble)
+1. **VAR bayésien hiérarchique** : modélise les liens entre variables macro. Les pays partagent de l'information entre eux, ce qui est essentiel quand les données sont courtes ou de mauvaise qualité.
+2. **Modèles à changement de régime (Markov-switching)** : le pays passe d'un état à l'autre (« stable », « crise », « boom des matières premières ») avec des probabilités estimées.
+3. **Modèles d'événements rares** : la probabilité d'un coup d'État, d'un conflit ou d'un défaut est estimée par régression logistique ou processus de Poisson/Hawkes. Ces événements alimentent les simulations sous forme de chocs.
+4. **Distributions à queues épaisses** (Student-t, distributions asymétriques) : en Afrique, les crises sont plus fréquentes que ne le prévoit une loi normale.
+5. **Simulation de Monte-Carlo** : 10 000 trajectoires par pays, qui combinent les prix des matières premières, les chocs géopolitiques et climatiques et la dynamique macro. On obtient une **distribution complète** de résultats possibles, plutôt qu'un chiffre unique.
+6. **Apprentissage automatique en complément** (*gradient boosting* quantile) : utilisé pour le *nowcasting* et pour détecter des relations non linéaires. Il est toujours combiné aux modèles économiques, sans les remplacer.
+
+> **À propos du mot « quantique ».** Le projet n'a pas besoin d'informatique quantique : la simulation de Monte-Carlo classique suffit. Si le nom est conservé, il faut le présenter comme une **métaphore** : chaque économie est vue comme un ensemble d'états possibles pondérés par des probabilités, qui « se réduit » à une réalisation observée. Il ne faut pas laisser croire à l'utilisation d'un ordinateur quantique.
+
+### 5.3 Scénarios
+L'utilisateur peut tester des hypothèses du type : *« Et si le prix du cobalt baisse de 30 % et qu'une élection contestée a lieu en RDC ? »* L'outil recalcule alors les distributions.
+
+## 6. Validation : prouver la fiabilité
+
+- **Backtesting hors échantillon** : on entraîne le modèle sur 2000–2014, on prévoit 2015–2024, puis on compare les prévisions à la réalité.
+- **Couverture** : la valeur réelle doit se trouver dans l'intervalle à 90 % environ 90 % du temps. C'est le critère principal.
+- **Scores probabilistes** : CRPS (qualité d'ensemble de la distribution), score de Brier (probabilités d'événements), histogrammes PIT (calibration).
+- **Comparaison** avec le modèle naïf et les prévisions FMI publiées à la même date.
+- **Tests de résistance** : le modèle aurait-il signalé des risques accrus avant le COVID-19, la crise de la dette au Ghana en 2022 ou en Zambie en 2020, ou les coups d'État au Sahel ?
+
+## 7. Architecture technique proposée
+
+```
+Simulateur-quantique-Afrique/
+├── data/              # données brutes et nettoyées (Parquet)
+├── ingestion/         # scripts de collecte (API Banque mondiale, FMI, ACLED…)
+├── features/          # indicateurs : dépendance aux ressources, risque politique…
+├── models/            # BVAR, Markov-switching, événements rares, ensemble
+├── simulation/        # moteur Monte-Carlo et scénarios
+├── validation/        # backtesting, calibration, scores
+├── app/               # tableau de bord (Streamlit) et API
+└── docs/              # méthodologie, fiches pays
+```
+
+**Outils :** Python, pandas/Polars, DuckDB, PyMC ou NumPyro (bayésien), statsmodels, scikit-learn/LightGBM, Streamlit ou Dash pour l'interface.
+
+**Résultats affichés :** graphiques en éventail (*fan charts*), carte de l'Afrique colorée selon le risque, fiche pays, probabilités d'événements et décomposition des facteurs de risque.
+
+## 8. Feuille de route
+
+| Phase | Durée indicative | Livrable |
+|---|---|---|
+| 0. Cadrage | 2 semaines | Ce document, liste des variables, choix des pays pilotes |
+| 1. Données | 1–2 mois | Pipeline automatique pour les 5–8 pays pilotes |
+| 2. Modèle de base | 1–2 mois | BVAR + Monte-Carlo, premières distributions |
+| 3. Géopolitique et ressources | 2 mois | Modules de chocs, scénarios matières premières |
+| 4. Validation | 1 mois | Rapport de backtesting, calibration à 90 % vérifiée |
+| 5. Interface | 1 mois | Tableau de bord interactif |
+| 6. Extension | continue | 54 pays, mise à jour mensuelle |
+
+## 9. Limites et éthique
+
+- **Qualité des données** : séries manquantes, révisions importantes du PIB (le Nigeria et le Ghana ont rebasé leur PIB) et secteur informel mal mesuré. L'outil doit afficher l'incertitude des données elles-mêmes.
+- **Imprévisibilité réelle** : certains chocs (pandémie, coup d'État soudain) ne sont pas prévisibles avec précision. L'outil donne des **probabilités**, pas des certitudes.
+- **Usage responsable** : des probabilités de coup d'État ou de défaut de paiement publiées pour un pays sont des informations sensibles. Il faut documenter la méthode, éviter tout effet autoréalisateur et préciser que l'outil est une **aide à la décision**.
+- **Transparence** : code et méthodologie ouverts, pour que chaque prévision soit traçable.
+
+## 10. Publics cibles
+
+Ministères des finances, banques centrales, investisseurs et fonds, organisations internationales et ONG, chercheurs et étudiants en économie du développement, journalistes économiques.
+
+---
+
+*Pitch en une phrase :* **Un simulateur ouvert qui transforme les données macroéconomiques, géopolitiques et minières de l'Afrique en probabilités calibrées sur l'avenir économique de chaque pays.**
