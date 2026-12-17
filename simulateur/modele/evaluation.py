@@ -156,7 +156,11 @@ def tableau_precision(detail: pd.DataFrame) -> pd.DataFrame:
 
 def score_brier(detail: pd.DataFrame) -> pd.DataFrame:
     """Score de Brier des probabilités d'événements, comparé à la « climatologie » (fréquence passée
-    de l'événement dans le pays). Score de compétence > 0 : le simulateur apporte de l'information."""
+    de l'événement dans le pays). Score de compétence > 0 : le simulateur apporte de l'information.
+
+    `ecart_fiabilite` : écart moyen, en points de probabilité, entre la probabilité annoncée et la
+    fréquence observée, par tranches de 10 % (pondéré par le nombre de prévisions). 0 = parfait ;
+    au-delà de 5 points, les probabilités sont à corriger avant d'être publiées."""
     lignes = []
     for (evenement, horizon), g in detail.groupby(["evenement", "horizon"]):
         y = g["obs_evenement"].astype(float)
@@ -172,9 +176,17 @@ def score_brier(detail: pd.DataFrame) -> pd.DataFrame:
                 "brier": round(bs, 4),
                 "brier_climatologie": round(bs_clim, 4),
                 "competence": round(1 - bs / bs_clim, 3) if bs_clim > 0 else math.nan,
+                "ecart_fiabilite": round(ecart_fiabilite(g["p_evenement"], y), 3),
             }
         )
     return pd.DataFrame(lignes)
+
+
+def ecart_fiabilite(p: pd.Series, y: pd.Series, nb_classes: int = 10) -> float:
+    classes = np.clip((np.asarray(p) * nb_classes).astype(int), 0, nb_classes - 1)
+    t = pd.DataFrame({"p": np.asarray(p), "y": np.asarray(y, dtype=float), "c": classes}).groupby("c")
+    ecarts = (t["p"].mean() - t["y"].mean()).abs()
+    return float((ecarts * t.size()).sum() / len(p)) if len(p) else math.nan
 
 
 def fiabilite(detail: pd.DataFrame, nb_classes: int = 5) -> pd.DataFrame:
@@ -208,7 +220,7 @@ def _score_conforme(d: pd.DataFrame) -> pd.Series:
 
 
 def facteurs_recalibration(detail: pd.DataFrame, niveau: float = 0.9) -> pd.DataFrame:
-    """Facteur d'élargissement (ou de resserrement) par variable et horizon, par la méthode
+    """Facteur d'élargissement (jamais de resserrement) par variable et horizon, par la méthode
     conforme : quantile ⌈(n+1)·niveau⌉/n des scores. Garantit une couverture ≥ niveau sur des
     données échangeables avec la période d'estimation."""
     lignes = []
@@ -216,8 +228,110 @@ def facteurs_recalibration(detail: pd.DataFrame, niveau: float = 0.9) -> pd.Data
         scores = np.sort(_score_conforme(g))
         n = len(scores)
         rang = min(math.ceil((n + 1) * niveau), n) - 1
-        lignes.append({"variable": variable, "horizon": horizon, "nb": n, "facteur": round(float(scores[rang]), 3)})
+        # Jamais de resserrement : un facteur < 1 estimé sur une période calme a fait tomber la
+        # couverture sous 90 % sur la période suivante (démo : 84 %). La promesse est un minimum.
+        ligne = {"variable": variable, "horizon": horizon, "nb": n, "facteur": round(max(float(scores[rang]), 1.0), 3)}
+        if {"p_evenement", "obs_evenement", "evenement"} <= set(g.columns):
+            a, b = ajuster_platt(g["p_evenement"], g["obs_evenement"])
+            ligne |= {"evenement": g["evenement"].iloc[0], "proba_a": round(a, 4), "proba_b": round(b, 4)}
+        lignes.append(ligne)
     return pd.DataFrame(lignes)
+
+
+# --- Recalibration des probabilités d'événements (phase 8) -----------------------------------
+#
+# Méthode de Platt : p' = σ(a + b·logit p). b < 1 rend les probabilités moins tranchées
+# (modèle trop sûr de lui), a corrige un biais d'ensemble. A priori : a ~ N(0, 1), b ~ N(1, 0,5),
+# pour rester prudent avec peu d'observations.
+
+P_MIN = 0.005
+
+
+def _logit(p) -> np.ndarray:
+    p = np.clip(np.asarray(p, dtype=float), P_MIN, 1 - P_MIN)
+    return np.log(p / (1 - p))
+
+
+def ajuster_platt(p: pd.Series, y: pd.Series) -> tuple[float, float]:
+    from scipy.optimize import minimize
+
+    x, y = _logit(p), np.asarray(y, dtype=float)
+    if len(x) < 30 or y.min() == y.max():
+        return 0.0, 1.0
+
+    def perte(theta):
+        z = theta[0] + theta[1] * x
+        return np.sum(np.logaddexp(0, z) - y * z) + theta[0] ** 2 / 2 + (theta[1] - 1) ** 2 / (2 * 0.25)
+
+    return tuple(float(v) for v in minimize(perte, [0.0, 1.0], method="BFGS").x)
+
+
+def appliquer_platt(p, a: float, b: float) -> np.ndarray:
+    return 1 / (1 + np.exp(-(a + b * _logit(p))))
+
+
+def evaluer_recalibration_probabilites(detail: pd.DataFrame, annee_coupure: int) -> pd.DataFrame:
+    """Correction estimée sur les origines < coupure, testée sur les origines ≥ coupure."""
+    apprentissage = detail[detail["origine"] < annee_coupure]
+    test = detail[detail["origine"] >= annee_coupure]
+    lignes = []
+    for (evenement, horizon), g in test.groupby(["evenement", "horizon"]):
+        a_ = apprentissage[(apprentissage["evenement"] == evenement) & (apprentissage["horizon"] == horizon)]
+        if a_.empty:
+            continue
+        a, b = ajuster_platt(a_["p_evenement"], a_["obs_evenement"])
+        y = g["obs_evenement"].astype(float)
+        apres = appliquer_platt(g["p_evenement"], a, b)
+        lignes.append({
+            "evenement": evenement, "horizon": horizon, "nb_test": len(g), "a": round(a, 3), "b": round(b, 3),
+            "brier_avant": round(float(((g["p_evenement"] - y) ** 2).mean()), 4),
+            "brier_apres": round(float(((apres - y) ** 2).mean()), 4),
+            "ecart_fiabilite_avant": round(ecart_fiabilite(g["p_evenement"], y), 3),
+            "ecart_fiabilite_apres": round(ecart_fiabilite(pd.Series(apres), y), 3),
+        })
+    return pd.DataFrame(lignes)
+
+
+def filtrer_platt(facteurs: pd.DataFrame, test: pd.DataFrame) -> pd.DataFrame:
+    """Ne garde la correction des probabilités que là où elle a amélioré le score de Brier hors
+    échantillon. Ailleurs, les probabilités restent celles du modèle (a = 0, b = 1 implicites)."""
+    if test.empty or "proba_a" not in facteurs.columns:
+        return facteurs.assign(proba_a=np.nan, proba_b=np.nan) if "proba_a" in facteurs.columns else facteurs
+    utiles = set(map(tuple, test.loc[test["brier_apres"] < test["brier_avant"], ["evenement", "horizon"]].to_numpy()))
+    garde = facteurs.apply(lambda r: (r["evenement"], r["horizon"]) in utiles, axis=1)
+    sortie = facteurs.copy()
+    sortie.loc[~garde, ["proba_a", "proba_b"]] = np.nan
+    return sortie
+
+
+def appliquer_recalibration_probabilites(
+    brutes: pd.DataFrame, elargies: pd.DataFrame, facteurs: pd.DataFrame, premiere_annee: int
+) -> pd.DataFrame:
+    """Probabilités finales : pour les événements mesurés au backtest, probabilités brutes corrigées
+    par Platt (horizon de la ligne, ou le plus long disponible) ; pour les autres (inflation > 50 %,
+    crises), probabilités des trajectoires élargies. « Au moins une année » : correction du plus long
+    horizon, et jamais moins que la probabilité corrigée d'une année isolée."""
+    if "proba_a" not in facteurs.columns:
+        return elargies
+    sortie = elargies.copy()
+    for evenement, f in facteurs.groupby("evenement"):
+        f = f.set_index("horizon").sort_index()
+        f[["proba_a", "proba_b"]] = f[["proba_a", "proba_b"]].fillna({"proba_a": 0.0, "proba_b": 1.0})
+        if (f["proba_a"] == 0).all() and (f["proba_b"] == 1).all():
+            continue
+        annuel = brutes["evenement"] == evenement
+        periode = brutes["evenement"] == f"{evenement}, au moins une année"
+        max_annuel = 0.0
+        for i in brutes.index[annuel]:
+            h = int(brutes.at[i, "annee"]) - premiere_annee + 1
+            ligne = f.loc[h] if h in f.index else f.iloc[-1]
+            p = float(appliquer_platt(brutes.at[i, "probabilite"], ligne["proba_a"], ligne["proba_b"]))
+            sortie.at[i, "probabilite"] = p
+            max_annuel = max(max_annuel, p)
+        for i in brutes.index[periode]:
+            p = float(appliquer_platt(brutes.at[i, "probabilite"], f.iloc[-1]["proba_a"], f.iloc[-1]["proba_b"]))
+            sortie.at[i, "probabilite"] = max(p, max_annuel)
+    return sortie
 
 
 def evaluer_recalibration(detail: pd.DataFrame, annee_coupure: int) -> pd.DataFrame:

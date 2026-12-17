@@ -243,6 +243,13 @@ Si les intervalles sont trop étroits, on peut les élargir d'un facteur estimé
 les origines suivantes.
 
 {tableau_markdown(s['recalibration_test'])}
+**Probabilités d'événements.** Un modèle trop sûr de lui annonce des probabilités trop tranchées
+(3 % pour un événement qui survient 10 % du temps). La correction de Platt, p' = σ(a + b·logit p), les
+rend plus prudentes quand b < 1. Même test hors échantillon (écart de fiabilité : écart moyen, en
+points de probabilité, entre probabilité annoncée et fréquence observée). La correction n'est
+appliquée (`--recalibrer`) que là où elle améliore le score de Brier hors échantillon :
+
+{tableau_markdown(s['recalibration_probabilites_test']) if 'recalibration_probabilites_test' in s else ""}
 Facteurs estimés sur toute la période (utilisés par `python -m simulateur.prevision --recalibrer`) :
 
 {tableau_markdown(s['facteurs'])}"""

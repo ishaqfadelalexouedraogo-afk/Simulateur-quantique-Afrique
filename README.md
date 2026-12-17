@@ -304,6 +304,31 @@ de 87,6 % à 88,4 % pour l'inflation et de 88,0 % à 89,0 % pour le compte coura
 2020 reste mal couverte (57 %) : elle n'était pas prévisible un an plus tôt, et c'est le rôle des
 autres années (plus de 90 %) de compenser en moyenne.
 
+### Phase 8 : forme des chocs et probabilités plus fiables (disponible)
+
+- **Forme réelle des chocs** : au lieu d'une loi symétrique imposée (Student), le simulateur tire
+  ses chocs parmi les surprises passées de tous les pays, ramenées à l'échelle de chaque pays.
+  Il garde ainsi l'asymétrie observée : l'inflation surprend plus souvent à la hausse qu'à la
+  baisse. Repli automatique sur la loi de Student quand l'historique est trop court
+  (`forme_chocs="student"` pour forcer l'ancienne méthode).
+- **Chocs communs** : les années ordinaires passées sont rééchantillonnées, et le catalogue des
+  crises continentales comprend désormais une flambée des prix alimentaires et énergétiques
+  (type 2008 ou 2022), en plus d'une récession mondiale.
+- **Élargir, jamais resserrer** : la recalibration des intervalles ne peut plus les rétrécir.
+  Sur la démo, un resserrement estimé sur une période calme faisait tomber la couverture à 84 %
+  sur la période suivante.
+- **Probabilités d'événements** : le rapport mesure l'« écart de fiabilité » (quand le simulateur
+  annonce p %, l'événement survient-il p % du temps ?) et teste une correction de Platt hors
+  échantillon. Elle n'est appliquée (`--recalibrer`) que là où elle améliore le score de Brier sur
+  des années non vues.
+
+Sur la démo (données fictives), l'inflation à 1 an passe de 87,1 % à 88,1 % de couverture (verdict
+« conforme ») ; avec la recalibration, les 9 combinaisons variable × horizon sont entre 89 % et 92 %
+sur les années non vues. Les probabilités de récession sont fiables en moyenne (15,7 % annoncés,
+14,9 % observés). Limite : la correction de Platt ne se généralise pas sur la démo (meilleure sur
+3 cas sur 9 seulement) ; les probabilités d'inflation > 10 % restent un peu trop tranchées
+(écart de fiabilité d'environ 6 points).
+
 ## 8. Feuille de route
 
 | Phase | Durée indicative | Livrable |
@@ -316,6 +341,7 @@ autres années (plus de 90 %) de compenser en moyenne.
 | 5. Interface | 1 mois | Tableau de bord interactif |
 | 6. Extension | continue | 54 pays (fait), mise à jour mensuelle |
 | 7. Chocs communs | fait | Facteur continental, crises généralisées, test par grappes |
+| 8. Fiabilité des risques | fait | Chocs empiriques, recalibration prudente des intervalles et des probabilités |
 
 ## 9. Limites et éthique
 

@@ -58,10 +58,15 @@ def simuler(
     y = np.tile(post.derniere_valeur, (nb_trajectoires, 1))
     trajectoires = np.empty((nb_trajectoires, horizon, k))
     facteur = np.sqrt((DDL_STUDENT - 2) / DDL_STUDENT)  # chocs Student-t de covariance Σ
+    empiriques = modele.chocs_standardises
     for h in range(horizon):
-        z = rng.standard_normal((nb_trajectoires, k))
-        w = rng.chisquare(DDL_STUDENT, nb_trajectoires) / DDL_STUDENT
-        chocs = np.einsum("nij,nj->ni", L, z) * (facteur / np.sqrt(w))[:, None]
+        if empiriques is not None:
+            # Surprises passées rééchantillonnées (forme réelle des chocs), à l'échelle Σ du pays.
+            chocs = np.einsum("nij,nj->ni", L, empiriques[rng.integers(len(empiriques), size=nb_trajectoires)])
+        else:
+            z = rng.standard_normal((nb_trajectoires, k))
+            w = rng.chisquare(DDL_STUDENT, nb_trajectoires) / DDL_STUDENT
+            chocs = np.einsum("nij,nj->ni", L, z) * (facteur / np.sqrt(w))[:, None]
         y = B[:, 0, :] + np.einsum("nj,njk->nk", y, B[:, 1 : 1 + k, :]) + chocs
         if m:
             y = y + np.einsum("nj,njk->nk", exogenes[:, h, :], B[:, 1 + k :, :])

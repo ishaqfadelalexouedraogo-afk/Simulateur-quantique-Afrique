@@ -39,11 +39,17 @@ def projeter(modele, contexte, iso3, horizon, nb_trajectoires, scenario, facteur
             rng_commun=np.random.default_rng(post.derniere_annee), facteur=modele.facteur_commun,
         )
     traj = simulation.simuler(modele, iso3, horizon, nb_trajectoires, graine=graine, exogenes=exo)
-    if facteurs is not None:
-        traj = evaluation.appliquer_recalibration(traj, facteurs, donnees.NOMS)
     premiere = post.derniere_annee + 1
     crises = exo[:, :, 1] if exo is not None else None
-    sortie = (simulation.resumer(traj, iso3, premiere), simulation.probabilites(traj, iso3, premiere, crises))
+    if facteurs is not None:
+        brutes = simulation.probabilites(traj, iso3, premiere, crises)
+        traj = evaluation.appliquer_recalibration(traj, facteurs, donnees.NOMS)
+        probas = evaluation.appliquer_recalibration_probabilites(
+            brutes, simulation.probabilites(traj, iso3, premiere, crises), facteurs, premiere
+        )
+    else:
+        probas = simulation.probabilites(traj, iso3, premiere, crises)
+    sortie = (simulation.resumer(traj, iso3, premiere), probas)
     return (*sortie, traj) if avec_trajectoires else sortie
 
 

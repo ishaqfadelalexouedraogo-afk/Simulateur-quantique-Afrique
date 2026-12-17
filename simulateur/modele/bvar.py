@@ -23,6 +23,7 @@ from scipy import stats
 
 
 SEUIL_ROBUSTE = 4.0
+NB_CHOCS_MIN = 150  # surprises nécessaires pour utiliser leur forme empirique (sinon Student-t)
 
 
 @dataclass
@@ -69,6 +70,12 @@ class BVARHierarchique:
     cache_tirages: dict = field(default_factory=dict, repr=False)
     # Facteur commun au continent (phase 7) : chocs_communs.FacteurCommun, ou None.
     facteur_commun: object = field(default=None, repr=False)
+    # Forme des chocs (phase 8) : « empirique » = surprises passées de tous les pays, rendues
+    # comparables (« blanchies ») par la covariance de chaque pays, puis rééchantillonnées. On garde
+    # ainsi l'asymétrie réelle (l'inflation surprend plus souvent à la hausse) et l'épaisseur réelle
+    # des queues, variable par variable. « student » : loi de Student symétrique à 5 degrés de liberté.
+    forme_chocs: str = "empirique"
+    chocs_standardises: np.ndarray | None = field(default=None, repr=False)
 
     @property
     def nb_exogenes(self) -> int:
@@ -140,7 +147,24 @@ class BVARHierarchique:
             S_n = S_0 + Y.T @ Y + self.B_commun.T @ Omega_0_inv @ self.B_commun - B_n.T @ precision @ B_n
             S_n = (S_n + S_n.T) / 2
             self.pays[iso3] = Posterieur(B_n, Omega_n, S_n, nu_0 + len(Y), len(Y), d[-2], d[-1])
+        self.chocs_standardises = self._chocs_empiriques(utilisables, X_de) if self.forme_chocs == "empirique" else None
         return self
+
+    def _chocs_empiriques(self, utilisables: dict, X_de) -> np.ndarray | None:
+        """Surprises de tous les pays, blanchies par la covariance a posteriori de chaque pays,
+        centrées et ramenées à une variance unitaire par composante."""
+        blocs = []
+        for iso3, d in utilisables.items():
+            post = self.pays[iso3]
+            k = post.S_n.shape[0]
+            Sigma = post.S_n / max(post.nu_n - k - 1, 1.0)
+            e = d[0] - X_de(d) @ post.B_n
+            blocs.append(np.linalg.solve(np.linalg.cholesky(Sigma), e.T).T)
+        z = np.vstack(blocs)
+        if len(z) < NB_CHOCS_MIN:
+            return None
+        z = z - z.mean(axis=0)
+        return z / z.std(axis=0)
 
     def tirer_parametres(self, iso3: str, nb: int, rng: np.random.Generator, essais_max: int = 50):
         """Tire `nb` couples (B, Σ) de l'a posteriori, en écartant les dynamiques explosives

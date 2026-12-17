@@ -53,8 +53,10 @@ def test_simulation_du_facteur_et_crise_forcee():
     f = chocs_communs.FacteurCommun.estimer(_residus_synthetiques())
     s = f.simuler(4, 5000, np.random.default_rng(1), annees_forcees=[2027], annee_depart=2025)
     assert s.shape == (5000, 4, 3)
-    # 2027 = deuxième année : crise imposée à toutes les trajectoires, choc négatif sur la croissance.
-    assert (s[:, 1, 0] < -0.5).all()
+    # 2027 = deuxième année : crise imposée à toutes les trajectoires.
+    # Chaque crise est soit une récession, soit une flambée d'inflation.
+    assert ((s[:, 1, 0] < -0.2) | (s[:, 1, 1] > 1)).all()
+    assert (s[:, 1, 0] < -0.5).mean() > 0.3 and (s[:, 1, 1] > 1).mean() > 0.3
     # Ailleurs, crise rare : la plupart des tirages sont petits.
     assert np.mean(s[:, 0, 0] < -3) < 0.1
 

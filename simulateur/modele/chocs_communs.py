@@ -14,7 +14,9 @@ Méthode, en deux étapes :
    des prix et des crises politiques.
 
 Pour la prévision, le facteur commun futur est inconnu : il est simulé selon deux régimes.
-- Régime normal : petits chocs communs, de covariance estimée sur les années ordinaires.
+- Régime normal : chocs communs tirés parmi les années ordinaires passées (légèrement lissés),
+  ce qui garde leur forme réelle, par exemple les poussées d'inflation mondiale (2008, 2022)
+  plus fréquentes que les reflux.
 - Crise continentale (rare) : un choc tiré parmi les crises passées du facteur (années où il
   dépasse SEUIL_CRISE écarts-types robustes), plus un choc par défaut pour ne pas dépendre
   d'un seul épisode. Probabilité annuelle estimée avec un a priori d'une crise tous les 20 ans.
@@ -37,9 +39,11 @@ from simulateur.modele.donnees import NOMS
 NOMS_FACTEURS = [f"commun_{nom}" for nom in NOMS]
 SEUIL_CRISE = 3.5  # écarts-types robustes (3 donnerait une fausse alerte tous les ~4 historiques de 30 ans)
 APRIORI_CRISE = (1.0, 19.0)  # Beta(a, b) : une crise continentale tous les 20 ans a priori
-# Choc par défaut d'une crise continentale (variables transformées : points de croissance,
-# points de log-inflation × 100, points de PIB de compte courant). Ordre de grandeur de 2009/2020.
-CRISE_DEFAUT = np.array([-3.5, 1.5, -1.5])
+# Chocs par défaut d'une crise continentale (variables transformées : points de croissance,
+# points de log-inflation × 100, points de PIB de compte courant) : une récession mondiale
+# (ordre de grandeur de 2009/2020) et une flambée des prix alimentaires et énergétiques (2008, 2022).
+CRISES_DEFAUT = np.array([[-3.5, 1.5, -1.5], [-0.5, 4.0, -0.8]])
+LISSAGE = 0.5  # part de la variance du régime normal tirée d'une loi normale (le reste : années passées)
 DISPERSION_CRISE = 0.3  # écart-type du log de l'amplitude d'une crise tirée
 NB_PAYS_MIN = 3  # pays nécessaires pour calculer le facteur d'une année
 # Sensibilité a priori au facteur : 1 sur sa propre variable, 0 sur les autres ; écart-type
@@ -83,6 +87,7 @@ class FacteurCommun:
     p_crise: float
     covariance_normale: np.ndarray
     chocs_crise: np.ndarray  # une ligne par crise possible (passées + défaut)
+    chocs_normaux: np.ndarray | None = None  # années ordinaires passées, centrées (régime normal)
 
     @classmethod
     def estimer(cls, residus_pays: pd.DataFrame) -> "FacteurCommun":
@@ -93,7 +98,7 @@ class FacteurCommun:
         k = len(NOMS)
         if len(historique) < 5:
             return cls(historique, sommes, effectifs, residus_pays, [], APRIORI_CRISE[0] / sum(APRIORI_CRISE),
-                       np.eye(k) * 0.25, CRISE_DEFAUT[None, :])
+                       np.eye(k) * 0.25, CRISES_DEFAUT)
         # Échelle en deux temps : la MAD (robuste mais imprécise sur 30 ans) écarte les crises
         # évidentes, puis l'écart-type des autres années (plus précis) sert de référence.
         med = historique.median()
@@ -107,9 +112,10 @@ class FacteurCommun:
         covariance = np.cov(normales.to_numpy().T) if len(normales) > k else np.diag(echelle.to_numpy() ** 2)
         a, b = APRIORI_CRISE
         p = (crise.sum() + a) / (len(historique) + a + b)
-        chocs = np.vstack([(historique[crise] - med).to_numpy(), CRISE_DEFAUT[None, :]])
+        chocs = np.vstack([(historique[crise] - med).to_numpy(), CRISES_DEFAUT])
         return cls(historique, sommes, effectifs, residus_pays, [int(x) for x in historique.index[crise]],
-                   float(p), np.atleast_2d(covariance), chocs)
+                   float(p), np.atleast_2d(covariance), chocs,
+                   (normales - normales.mean()).to_numpy() if len(normales) > k else None)
 
     def pour_pays(self, iso3: str, annees: np.ndarray) -> np.ndarray:
         """Facteur commun des années demandées, calculé sans le pays lui-même (len(annees) × k)."""
@@ -131,6 +137,10 @@ class FacteurCommun:
         `annees_forcees` : années de crise continentale imposées par un scénario."""
         k = len(NOMS)
         normal = rng.multivariate_normal(np.zeros(k), self.covariance_normale, size=(nb, horizon))
+        if self.chocs_normaux is not None:
+            # Bootstrap lissé : une année ordinaire passée + un bruit normal, variance inchangée.
+            passees = self.chocs_normaux[rng.integers(len(self.chocs_normaux), size=(nb, horizon))]
+            normal = np.sqrt(1 - LISSAGE) * passees + np.sqrt(LISSAGE) * normal
         crise = rng.random((nb, horizon)) < self.p_crise
         if annees_forcees and annee_depart is not None:
             for annee in annees_forcees:

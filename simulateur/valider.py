@@ -55,7 +55,10 @@ def executer(
         "brier": evaluation.score_brier(detail),
         "episodes": evaluation.episodes_extremes(detail).round(2),
         "recalibration_test": evaluation.evaluer_recalibration(detail, coupure),
-        "facteurs": evaluation.facteurs_recalibration(detail),
+        "recalibration_probabilites_test": evaluation.evaluer_recalibration_probabilites(detail, coupure),
+        "facteurs": evaluation.filtrer_platt(
+            evaluation.facteurs_recalibration(detail), evaluation.evaluer_recalibration_probabilites(detail, coupure)
+        ),
         "annees": evaluation.couverture_par_annee(detail),
     }
     complet = "avec contexte et chocs communs"
@@ -120,6 +123,9 @@ def main(argv: list[str] | None = None) -> int:
     if not sections["recalibration_test"].empty:
         print("\nRecalibration (testée hors échantillon) :")
         print(sections["recalibration_test"].to_string(index=False))
+    if not sections["recalibration_probabilites_test"].empty:
+        print("\nRecalibration des probabilités d'événements (testée hors échantillon) :")
+        print(sections["recalibration_probabilites_test"].to_string(index=False))
     print(f"\nRapport : {dossier_sortie / 'rapport.md'}")
     return 0
 
