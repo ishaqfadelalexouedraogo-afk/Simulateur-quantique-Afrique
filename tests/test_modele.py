@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 from scipy import stats
 
+from simulateur.config import PAYS_PILOTES
 from simulateur import prevision
 from simulateur.modele import demo, donnees, simulation, validation
 from simulateur.modele.bvar import BVARHierarchique
@@ -105,7 +106,7 @@ def _dossier_demo(tmp=None):
     from pathlib import Path
 
     dossier = Path(tmp or tempfile.mkdtemp())
-    demo.ecrire(dossier)
+    demo.ecrire(dossier, pays=list(PAYS_PILOTES))
     return dossier
 
 

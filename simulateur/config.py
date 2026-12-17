@@ -22,6 +22,36 @@ PAYS_PILOTES: dict[str, dict[str, str]] = {
     "GIN": {"nom": "Guinée", "profil": "Bauxite, transition politique"},
 }
 
+# Les 54 pays africains, avec leur sous-région (classification M49 des Nations unies).
+REGIONS = {
+    "Afrique du Nord": ["DZA", "EGY", "LBY", "MAR", "SDN", "TUN"],
+    "Afrique de l'Ouest": ["BEN", "BFA", "CPV", "CIV", "GMB", "GHA", "GIN", "GNB", "LBR", "MLI", "MRT", "NER",
+                           "NGA", "SEN", "SLE", "TGO"],
+    "Afrique centrale": ["AGO", "CMR", "CAF", "TCD", "COG", "COD", "GNQ", "GAB", "STP"],
+    "Afrique de l'Est": ["BDI", "COM", "DJI", "ERI", "ETH", "KEN", "MDG", "MWI", "MUS", "MOZ", "RWA", "SYC",
+                         "SOM", "SSD", "TZA", "UGA", "ZMB", "ZWE"],
+    "Afrique australe": ["BWA", "SWZ", "LSO", "NAM", "ZAF"],
+}
+NOMS_PAYS = {
+    "DZA": "Algérie", "AGO": "Angola", "BEN": "Bénin", "BWA": "Botswana", "BFA": "Burkina Faso",
+    "BDI": "Burundi", "CPV": "Cap-Vert", "CMR": "Cameroun", "CAF": "Centrafrique", "TCD": "Tchad",
+    "COM": "Comores", "COG": "Congo", "COD": "RD Congo", "CIV": "Côte d'Ivoire", "DJI": "Djibouti",
+    "EGY": "Égypte", "GNQ": "Guinée équatoriale", "ERI": "Érythrée", "SWZ": "Eswatini", "ETH": "Éthiopie",
+    "GAB": "Gabon", "GMB": "Gambie", "GHA": "Ghana", "GIN": "Guinée", "GNB": "Guinée-Bissau",
+    "KEN": "Kenya", "LSO": "Lesotho", "LBR": "Liberia", "LBY": "Libye", "MDG": "Madagascar",
+    "MWI": "Malawi", "MLI": "Mali", "MRT": "Mauritanie", "MUS": "Maurice", "MAR": "Maroc",
+    "MOZ": "Mozambique", "NAM": "Namibie", "NER": "Niger", "NGA": "Nigeria", "RWA": "Rwanda",
+    "STP": "Sao Tomé-et-Principe", "SEN": "Sénégal", "SYC": "Seychelles", "SLE": "Sierra Leone",
+    "SOM": "Somalie", "ZAF": "Afrique du Sud", "SSD": "Soudan du Sud", "SDN": "Soudan", "TZA": "Tanzanie",
+    "TGO": "Togo", "TUN": "Tunisie", "UGA": "Ouganda", "ZMB": "Zambie", "ZWE": "Zimbabwe",
+}
+REGION_DU_PAYS = {iso3: region for region, liste in REGIONS.items() for iso3 in liste}
+PAYS_AFRIQUE = sorted(NOMS_PAYS)
+
+
+def nom_pays(iso3: str) -> str:
+    return NOMS_PAYS.get(iso3, iso3)
+
 
 @dataclass(frozen=True)
 class Indicateur:

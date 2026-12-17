@@ -169,7 +169,7 @@ def test_execution_complete_ecrit_les_fichiers(tmp_path, monkeypatch):
     propre = tmp_path / "propre"
     assert len(pd.read_parquet(propre / "banque_mondiale.parquet")) == 2
     assert len(pd.read_parquet(propre / "fmi_weo_2025-10-15.parquet")) == 4
-    for nom in ["catalogue_indicateurs.csv", "pays_pilotes.csv", "couverture_banque_mondiale.csv", "couverture_fmi.csv"]:
+    for nom in ["catalogue_indicateurs.csv", "pays.csv", "couverture_banque_mondiale.csv", "couverture_fmi.csv"]:
         assert (propre / nom).exists(), nom
     assert (tmp_path / "brut" / "banque_mondiale" / "2025-10-15" / "NY.GDP.MKTP.KD.ZG.json").exists()
 

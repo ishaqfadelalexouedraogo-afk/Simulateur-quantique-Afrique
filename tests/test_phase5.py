@@ -5,7 +5,8 @@ import re
 
 import pytest
 
-from simulateur import tableau_de_bord
+from simulateur.config import PAYS_PILOTES
+from simulateur import config, tableau_de_bord
 from simulateur.ingestion.coups import COW_VERS_ISO3
 from simulateur.modele import demo
 
@@ -13,7 +14,7 @@ from simulateur.modele import demo
 @pytest.fixture(scope="module")
 def donnees_tableau(tmp_path_factory):
     dossier = tmp_path_factory.mktemp("propre")
-    demo.ecrire(dossier)
+    demo.ecrire(dossier, pays=list(PAYS_PILOTES))
     return tableau_de_bord.construire_donnees(
         dossier, horizon=3, nb_trajectoires=200, est_demo=True, pays_retenus=["COD", "MAR"]
     )
@@ -21,7 +22,7 @@ def donnees_tableau(tmp_path_factory):
 
 def test_grille_couvre_les_54_pays_sans_collision():
     grille = tableau_de_bord.GRILLE_AFRIQUE
-    assert set(grille) == set(COW_VERS_ISO3.values()) == set(tableau_de_bord.NOMS_PAYS)
+    assert set(grille) == set(COW_VERS_ISO3.values()) == set(config.NOMS_PAYS)
     assert len(set(grille.values())) == 54  # une case par pays
 
 

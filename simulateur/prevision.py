@@ -72,7 +72,7 @@ def executer(
         resume, proba = projeter(modele, contexte, iso3, horizon, nb_trajectoires, None, facteurs)
         resumes.append(resume)
         probas.append(proba)
-        nom = config.PAYS_PILOTES.get(iso3, {}).get("nom", iso3)
+        nom = config.nom_pays(iso3)
         periode = f"{post.derniere_annee + 1}-{post.derniere_annee + horizon}"
         fmi_pays = fmi[fmi["iso3"] == iso3] if not fmi.empty else None
         graphiques.eventail(

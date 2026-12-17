@@ -114,6 +114,9 @@ code { font-size: 12px; background: var(--plan); padding: 1px 4px; border-radius
   </header>
 
   <nav class="filtres" aria-label="Filtres">
+    <label>Région
+      <select id="choix-region"><option value="">Toute l'Afrique</option></select>
+    </label>
     <label>Pays
       <select id="choix-pays"></select>
     </label>
@@ -136,7 +139,7 @@ code { font-size: 12px; background: var(--plan); padding: 1px 4px; border-radius
         <p class="note" style="margin-top:8px">Carte schématique : une case par pays, positions approximatives. Cases vides : pas encore de données.</p>
       </div>
       <div class="carte" style="overflow-x:auto">
-        <h3>Tableau des risques</h3>
+        <h3 id="titre-tableau">Tableau des risques</h3>
         <table id="tableau-risques"></table>
       </div>
     </div>
@@ -208,11 +211,13 @@ function pas(etendue, cible = 5) {
 // ---------- État ----------
 const ISO = Object.keys(D.pays);
 const etat = {
-  pays: ISO[0],
+  pays: ISO.includes("CIV") ? "CIV" : ISO[0],
   choc: 0,
   crise: false,
   indicateur: "Récession (croissance < 0 %)",
+  region: "",
 };
+const dansRegion = (iso) => !etat.region || D.pays[iso].region === etat.region;
 const cle = () => `${etat.choc}|${etat.crise ? 1 : 0}`;
 const reference = (iso) => D.pays[iso].scenarios["0|0"];
 const courant = (iso) => D.pays[iso].scenarios[cle()];
@@ -230,8 +235,27 @@ function initialiser() {
     b.textContent = `⚠ ${D.mention} : ces chiffres ne décrivent aucun pays réel.`;
   }
   const sel = $("#choix-pays");
-  for (const iso of ISO) sel.append(el("option", { value: iso }, D.pays[iso].nom));
+  for (const region of D.regions) {
+    const membres = ISO.filter((iso) => D.pays[iso].region === region)
+      .sort((a, b) => D.pays[a].nom.localeCompare(D.pays[b].nom, "fr"));
+    if (!membres.length) continue;
+    const groupe = el("optgroup", { label: region });
+    for (const iso of membres) groupe.append(el("option", { value: iso }, D.pays[iso].nom));
+    sel.append(groupe);
+  }
+  sel.value = etat.pays;
   sel.addEventListener("change", () => { etat.pays = sel.value; rendre(); });
+
+  const reg = $("#choix-region");
+  for (const region of D.regions) reg.append(el("option", { value: region }, region));
+  reg.addEventListener("change", () => {
+    etat.region = reg.value;
+    if (!dansRegion(etat.pays)) {
+      const premier = ISO.filter(dansRegion)[0];
+      if (premier) { etat.pays = premier; sel.value = premier; }
+    }
+    rendre();
+  });
 
   const choc = $("#choc");
   choc.min = D.chocs[0]; choc.max = D.chocs[D.chocs.length - 1]; choc.value = 0;
@@ -285,6 +309,7 @@ function rendreVueEnsemble() {
       if (iso === etat.pays) bouton.classList.add("selection");
       bouton.style.background = `var(--seq-${c})`;
       bouton.style.color = `var(--seq-txt-${c})`;
+      if (!dansRegion(iso)) bouton.style.opacity = "0.25";
       bouton.setAttribute("aria-label", `${g.nom} : ${etat.indicateur}, ${pct(p)}`);
       bouton.addEventListener("click", () => selectionnerPays(iso));
       const survol = (e) => {
@@ -313,7 +338,7 @@ function rendreVueEnsemble() {
   for (const ev of EVENEMENTS) tete.append(el("th", { class: "nombre" }, ev));
   tete.append(el("th", { class: "nombre" }, "Croissance médiane, 1re année"));
   const corps = el("tbody");
-  const tries = [...ISO].sort((a, b) => reference(b).p[etat.indicateur].periode - reference(a).p[etat.indicateur].periode);
+  const tries = ISO.filter(dansRegion).sort((a, b) => reference(b).p[etat.indicateur].periode - reference(a).p[etat.indicateur].periode);
   for (const iso of tries) {
     const r = reference(iso);
     const ligne = el("tr", { class: "cliquable" + (iso === etat.pays ? " selection" : ""), tabindex: "0" }, el("td", {}, D.pays[iso].nom));
@@ -323,6 +348,7 @@ function rendreVueEnsemble() {
     ligne.addEventListener("keydown", (e) => { if (e.key === "Enter") selectionnerPays(iso); });
     corps.append(ligne);
   }
+  $("#titre-tableau").textContent = `Tableau des risques · ${etat.region || "toute l'Afrique"} (${tries.length} pays, du plus au moins exposé)`;
   t.replaceChildren(el("thead", {}, tete), corps);
 }
 
@@ -490,7 +516,8 @@ function rendreHypotheses() {
     expo.append(el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Matière"), el("th", { class: "nombre" }, "Part des exportations"))), corps));
     expo.append(el("p", { class: "note", style: "margin-top:8px" }, "Parts indicatives. Le curseur de choc s'applique à toutes ces matières."));
   }
-  expo.append(el("p", { class: "note", style: "margin-top:8px" },
+  expo.append(el("p", { class: "note", style: "margin-top:8px" }, `Source des parts : ${pays.source_exposition}.`));
+  expo.append(el("p", { class: "note", style: "margin-top:4px" },
     `Stabilité politique (WGI, -2,5 à 2,5) : ${nombre(pays.stabilite)} · ${pays.nb_annees_estimation} années d'estimation.`));
 
   const cal = $("#calibration");

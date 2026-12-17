@@ -245,6 +245,40 @@ Le résultat est **un seul fichier HTML autonome**. Il s'ouvre dans n'importe qu
 
 Le tableau de bord gère le mode sombre et n'utilise aucune ressource externe.
 
+### Phase 6 : extension aux 54 pays africains (disponible)
+
+L'outil couvre désormais les 54 pays de l'Union africaine, regroupés selon les
+5 régions de l'ONU (Afrique du Nord, de l'Ouest, centrale, de l'Est, australe).
+
+```bash
+# Collecte complète (54 pays) ; --pilotes revient aux 8 pays pilotes
+python -m simulateur.collecte
+# Parts réelles des matières premières dans les exportations (UN Comtrade)
+python -m simulateur.collecte --source comtrade
+# Prévisions, validation et tableau de bord pour les 54 pays
+python -m simulateur.prevision
+python -m simulateur.valider
+python -m simulateur.tableau_de_bord --recalibrer
+```
+
+- **Expositions aux matières premières** : calculées à partir des exportations
+  déclarées à UN Comtrade (dernière année disponible, 2020–2024), par codes du
+  Système harmonisé (ex. cobalt : 2605, 2822, 8105). L'API publique limite le
+  nombre de requêtes : en cas de quota atteint, la collecte s'arrête proprement,
+  garde les pays déjà obtenus et il suffit de la relancer plus tard. Les pays sans
+  données Comtrade gardent une table indicative (approximative, signalée comme
+  telle dans le tableau de bord).
+- **Estimation robuste** : les observations extrêmes (guerres, hyperinflations)
+  sont écartées de la dynamique commune africaine pour qu'un seul pays ne
+  déforme pas les prévisions des 53 autres ; elles restent utilisées pour le pays
+  concerné.
+- **Tableau de bord** : filtre par région, liste des pays groupée par région,
+  source des expositions affichée pour chaque pays.
+- **Limite constatée** : sur la démo, les intervalles de croissance sont trop
+  étroits uniquement à cause de 2020 (choc commun à tous les pays : couverture
+  30 % cette année-là, 89 % sur les autres années). Les chocs communs à tout le
+  continent ne sont pas encore modélisés.
+
 ## 8. Feuille de route
 
 | Phase | Durée indicative | Livrable |
@@ -255,7 +289,7 @@ Le tableau de bord gère le mode sombre et n'utilise aucune ressource externe.
 | 3. Géopolitique et ressources | 2 mois | Modules de chocs, scénarios matières premières |
 | 4. Validation | 1 mois | Rapport de backtesting, calibration à 90 % vérifiée |
 | 5. Interface | 1 mois | Tableau de bord interactif |
-| 6. Extension | continue | 54 pays, mise à jour mensuelle |
+| 6. Extension | continue | 54 pays (fait), mise à jour mensuelle |
 
 ## 9. Limites et éthique
 

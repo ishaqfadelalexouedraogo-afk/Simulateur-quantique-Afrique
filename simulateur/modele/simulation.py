@@ -38,7 +38,16 @@ def simuler(
     rng = np.random.default_rng(graine)
     post = modele.pays[iso3]
     nb_parametres = min(nb_parametres, nb_trajectoires)
-    Bs, Sigmas = modele.tirer_parametres(iso3, nb_parametres, rng)
+    # Les tirages de paramètres sont coûteux et identiques d'un scénario à l'autre pour une même
+    # graine : on les met en cache avec l'état du générateur, pour des résultats inchangés.
+    cle = (iso3, nb_parametres, graine)
+    if graine is not None and cle in modele.cache_tirages:
+        Bs, Sigmas, etat = modele.cache_tirages[cle]
+        rng.bit_generator.state = etat
+    else:
+        Bs, Sigmas = modele.tirer_parametres(iso3, nb_parametres, rng)
+        if graine is not None:
+            modele.cache_tirages[cle] = (Bs, Sigmas, rng.bit_generator.state)
     indices = np.arange(nb_trajectoires) % nb_parametres
     B, L = Bs[indices], np.linalg.cholesky(Sigmas)[indices]
     k = post.S_n.shape[0]

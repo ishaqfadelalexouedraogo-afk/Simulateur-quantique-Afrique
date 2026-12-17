@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 from scipy import stats
 
+from simulateur.config import PAYS_PILOTES
 from simulateur import valider
 from simulateur.modele import demo, evaluation
 
@@ -114,7 +115,7 @@ def test_comparer_variantes_sur_les_memes_previsions():
 
 def test_rapport_complet(tmp_path):
     dossier = tmp_path / "propre"
-    demo.ecrire(dossier)
+    demo.ecrire(dossier, pays=list(PAYS_PILOTES))
     sortie = tmp_path / "validation"
     sections = valider.executer(dossier, sortie, depuis=2016, horizon=2, nb_trajectoires=300, est_demo=True)
     assert {"calibration", "precision", "brier", "recalibration_test", "variantes"} <= set(sections)

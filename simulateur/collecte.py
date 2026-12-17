@@ -1,7 +1,8 @@
 """Point d'entrée de la phase 1 : collecte, archivage et contrôle qualité.
 
 Usage :
-    python -m simulateur.collecte                      # toutes les sources, pays pilotes
+    python -m simulateur.collecte                      # toutes les sources, 54 pays
+    python -m simulateur.collecte --pilotes            # 8 pays pilotes seulement
     python -m simulateur.collecte --source fmi
     python -m simulateur.collecte --pays CIV BFA --annee-fin 2024
 """
@@ -18,7 +19,7 @@ from pathlib import Path
 import pandas as pd
 
 from simulateur import config, qualite
-from simulateur.ingestion import banque_mondiale, coups, fmi
+from simulateur.ingestion import banque_mondiale, comtrade, coups, fmi
 from simulateur.ingestion.http import creer_session
 
 
@@ -32,8 +33,19 @@ def _ecrire_catalogue(dossier: Path) -> None:
     lignes = [{**asdict(i), "fournisseur": "banque_mondiale"} for i in config.INDICATEURS_BANQUE_MONDIALE]
     lignes += [{**asdict(i), "fournisseur": "fmi_weo"} for i in config.INDICATEURS_FMI]
     pd.DataFrame(lignes).to_csv(dossier / "catalogue_indicateurs.csv", index=False)
-    pays = pd.DataFrame([{"iso3": k, **v} for k, v in config.PAYS_PILOTES.items()])
-    pays.to_csv(dossier / "pays_pilotes.csv", index=False)
+    pays = pd.DataFrame(
+        [
+            {
+                "iso3": iso3,
+                "nom": config.nom_pays(iso3),
+                "region": config.REGION_DU_PAYS[iso3],
+                "pilote": iso3 in config.PAYS_PILOTES,
+                "profil": config.PAYS_PILOTES.get(iso3, {}).get("profil", ""),
+            }
+            for iso3 in config.PAYS_AFRIQUE
+        ]
+    )
+    pays.to_csv(dossier / "pays.csv", index=False)
 
 
 def executer(
@@ -92,6 +104,19 @@ def executer(
             print(f"  {len(table)} années de crise dans {table['iso3'].nunique()} pays africains.")
             toutes_erreurs["coups"] = {}
 
+    if "comtrade" in sources:
+        print(f"UN Comtrade : parts des matières dans les exportations, {len(pays)} pays (≈ 2 s par pays)…")
+        table, erreurs = comtrade.collecter(session, pays)
+        fichier = dossier_propre / "expositions.csv"
+        if fichier.exists():  # on complète le fichier existant : une collecte partielle n'efface rien
+            ancien = pd.read_csv(fichier)
+            table = pd.concat([ancien[~ancien["iso3"].isin(table["iso3"])], table], ignore_index=True)
+        if not table.empty:
+            table.sort_values(["iso3", "matiere"]).to_csv(fichier, index=False)
+            print(f"  {table['iso3'].nunique()} pays couverts au total ; les autres gardent la table indicative.")
+        # Pays sans déclaration : information, pas une panne.
+        toutes_erreurs["comtrade"] = erreurs
+
     for source, erreurs in toutes_erreurs.items():
         for code, message in erreurs.items():
             print(f"ERREUR {source} / {code} : {message}", file=sys.stderr)
@@ -100,17 +125,28 @@ def executer(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Collecte des données macroéconomiques (phase 1).")
-    parser.add_argument("--source", choices=["banque_mondiale", "fmi", "coups", "toutes"], default="toutes")
-    parser.add_argument("--pays", nargs="+", default=list(config.PAYS_PILOTES), help="Codes ISO3")
+    parser.add_argument("--source", choices=["banque_mondiale", "fmi", "coups", "comtrade", "toutes"], default="toutes")
+    parser.add_argument("--pays", nargs="+", help="Codes ISO3 (par défaut : les 54 pays africains)")
+    parser.add_argument("--pilotes", action="store_true", help="Seulement les 8 pays pilotes")
     parser.add_argument("--annee-debut", type=int, default=config.ANNEE_DEBUT)
     parser.add_argument("--annee-fin", type=int, default=date.today().year - 1)
     args = parser.parse_args(argv)
 
-    sources = ["banque_mondiale", "fmi", "coups"] if args.source == "toutes" else [args.source]
-    pays = [p.upper() for p in args.pays]
+    sources = ["banque_mondiale", "fmi", "coups", "comtrade"] if args.source == "toutes" else [args.source]
+    if args.pays:
+        pays = [p.upper() for p in args.pays]
+    elif args.pilotes:
+        pays = list(config.PAYS_PILOTES)
+    else:
+        pays = config.PAYS_AFRIQUE
     erreurs = executer(sources, pays, args.annee_debut, args.annee_fin)
     nb_attendus = sum(
-        {"banque_mondiale": len(config.INDICATEURS_BANQUE_MONDIALE), "fmi": len(config.INDICATEURS_FMI), "coups": 1}[s]
+        {
+            "banque_mondiale": len(config.INDICATEURS_BANQUE_MONDIALE),
+            "fmi": len(config.INDICATEURS_FMI),
+            "coups": 1,
+            "comtrade": len(pays),
+        }[s]
         for s in sources
     )
     nb_erreurs = sum(len(e) for e in erreurs.values())

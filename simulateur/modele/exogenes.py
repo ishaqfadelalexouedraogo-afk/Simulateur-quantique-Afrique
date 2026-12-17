@@ -82,8 +82,11 @@ class Contexte:
         expositions: dict[str, dict[str, float]] | None = None,
         jusqu_a: int | None = None,
     ) -> "Contexte":
-        expositions = expositions if expositions is not None else ressources.EXPOSITIONS
         sources = {}
+        if expositions is None:
+            expositions, sources["expositions"] = ressources.charger_expositions(dossier_propre)
+        else:
+            sources["expositions"] = "fournies par l'appelant"
 
         log_prix = ressources.charger_prix([dossier_propre, dossier_propre.parent / "externes"])
         sources["prix"] = (

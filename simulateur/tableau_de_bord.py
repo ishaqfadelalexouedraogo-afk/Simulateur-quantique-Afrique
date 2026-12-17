@@ -33,19 +33,7 @@ CHOCS_PRIX = list(range(-50, 51, 10))
 NB_ANNEES_HISTORIQUE = 15
 MENTION_DEMO = "DONNÉES FICTIVES – démonstration"
 
-NOMS_PAYS = {
-    "DZA": "Algérie", "AGO": "Angola", "BEN": "Bénin", "BWA": "Botswana", "BFA": "Burkina Faso",
-    "BDI": "Burundi", "CPV": "Cap-Vert", "CMR": "Cameroun", "CAF": "Centrafrique", "TCD": "Tchad",
-    "COM": "Comores", "COG": "Congo", "COD": "RD Congo", "CIV": "Côte d'Ivoire", "DJI": "Djibouti",
-    "EGY": "Égypte", "GNQ": "Guinée équatoriale", "ERI": "Érythrée", "SWZ": "Eswatini", "ETH": "Éthiopie",
-    "GAB": "Gabon", "GMB": "Gambie", "GHA": "Ghana", "GIN": "Guinée", "GNB": "Guinée-Bissau",
-    "KEN": "Kenya", "LSO": "Lesotho", "LBR": "Liberia", "LBY": "Libye", "MDG": "Madagascar",
-    "MWI": "Malawi", "MLI": "Mali", "MRT": "Mauritanie", "MUS": "Maurice", "MAR": "Maroc",
-    "MOZ": "Mozambique", "NAM": "Namibie", "NER": "Niger", "NGA": "Nigeria", "RWA": "Rwanda",
-    "STP": "Sao Tomé-et-Principe", "SEN": "Sénégal", "SYC": "Seychelles", "SLE": "Sierra Leone",
-    "SOM": "Somalie", "ZAF": "Afrique du Sud", "SSD": "Soudan du Sud", "SDN": "Soudan", "TZA": "Tanzanie",
-    "TGO": "Togo", "TUN": "Tunisie", "UGA": "Ouganda", "ZMB": "Zambie", "ZWE": "Zimbabwe",
-}
+NOMS_PAYS = config.NOMS_PAYS
 
 # Carte schématique (« tile grid ») : une case par pays, position approximative (ligne, colonne).
 GRILLE_AFRIQUE = {
@@ -105,6 +93,10 @@ def construire_donnees(
     contexte = Contexte.construire(dossier_propre)
     modele = ajuster(panel, contexte=contexte)
     fmi = donnees.previsions_fmi(dossier_propre)
+    fichier_expo = dossier_propre / "expositions.csv"
+    annees_comtrade = (
+        pd.read_csv(fichier_expo).groupby("iso3")["annee"].first().to_dict() if fichier_expo.exists() else {}
+    )
 
     pays = {}
     for iso3, post in modele.pays.items():
@@ -112,6 +104,11 @@ def construire_donnees(
         premiere = post.derniere_annee + 1
         annees = list(range(premiere, premiere + horizon))
         exposition = contexte.expositions.get(iso3, {})
+        principales = sorted(exposition.items(), key=lambda kv: -kv[1])[:3]
+        profil = config.PAYS_PILOTES.get(iso3, {}).get("profil") or (
+            "Exportations : " + ", ".join(f"{ressources.MATIERES[c].libelle.lower()} ({w:.0%})" for c, w in principales)
+            if principales else "Aucune matière première modélisée parmi les principales exportations"
+        )
         scenarios = {}
         for crise in (False, True):
             for choc in CHOCS_PRIX:
@@ -125,8 +122,12 @@ def construire_donnees(
         historique = panel.loc[iso3].iloc[-NB_ANNEES_HISTORIQUE:]
         fmi_pays = fmi[(fmi["iso3"] == iso3) & fmi["annee"].isin(annees)] if not fmi.empty else pd.DataFrame()
         pays[iso3] = {
-            "nom": NOMS_PAYS.get(iso3, iso3),
-            "profil": config.PAYS_PILOTES.get(iso3, {}).get("profil", ""),
+            "nom": config.nom_pays(iso3),
+            "region": config.REGION_DU_PAYS.get(iso3, "Autre"),
+            "profil": profil,
+            "source_exposition": (
+                f"UN Comtrade {annees_comtrade[iso3]}" if iso3 in annees_comtrade else "table indicative (approximative)"
+            ),
             "annees": annees,
             "historique": {
                 "annees": [int(a) for a in historique.index],
@@ -162,6 +163,8 @@ def construire_donnees(
         "variables": [{"nom": v.nom, "libelle": v.libelle, "unite": v.unite} for v in donnees.VARIABLES],
         "pays": pays,
         "grille": {iso: {"ligne": l, "colonne": c, "nom": NOMS_PAYS[iso]} for iso, (l, c) in GRILLE_AFRIQUE.items()},
+        "regions": list(config.REGIONS),
+        "nb_obs_ecartees": modele.nb_obs_ecartees,
         "calibration": calibration,
         "effets": {k: v for k, v in effets.to_dict(orient="index").items()},
         "risque_politique": {"beta": [round(float(b), 3) for b in contexte.risque.beta],

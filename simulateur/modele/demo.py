@@ -13,7 +13,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from simulateur.config import PAYS_PILOTES
+import zlib
+
+from simulateur.config import PAYS_AFRIQUE
 from simulateur.modele import ressources
 from simulateur.modele.donnees import VARIABLES
 from simulateur.modele.geopolitique import ModeleRisque
@@ -29,6 +31,19 @@ PROFILS = {
     "MAR": (3.5, 1.8, -3.0, -0.4),
     "GIN": (4.5, 12.0, -10.0, -1.0),
 }
+def profil(iso3: str) -> tuple[float, float, float, float]:
+    """Profil fictif : celui des pays pilotes, ou un tirage déterministe pour les autres pays."""
+    if iso3 in PROFILS:
+        return PROFILS[iso3]
+    r = np.random.default_rng(zlib.crc32(iso3.encode()))
+    return (
+        round(r.uniform(1.5, 7.0), 1),
+        round(float(np.exp(r.uniform(np.log(1.5), np.log(25)))), 1),
+        round(r.uniform(-10, 2), 1),
+        round(r.uniform(-2.2, 1.0), 1),
+    )
+
+
 EFFET_PRIX = (0.06, -0.02, 0.25)  # par point d'indice de termes de l'échange
 EFFET_CRISE = (-3.0, 3.0, -0.8)  # coup réussi (inflation en points de log)
 
@@ -41,15 +56,17 @@ def _prix(annees: np.ndarray, rng: np.random.Generator) -> pd.DataFrame:
     return pd.DataFrame(np.exp(log_prix), index=annees, columns=matieres)
 
 
-def generer(annee_debut: int = 1990, annee_fin: int = 2025, graine: int = 42) -> dict[str, pd.DataFrame]:
+def generer(
+    annee_debut: int = 1990, annee_fin: int = 2025, graine: int = 42, pays: list[str] | None = None
+) -> dict[str, pd.DataFrame]:
     rng = np.random.default_rng(graine)
     annees = np.arange(annee_debut, annee_fin + 1)
     prix = _prix(annees, rng)
     te = ressources.indice_termes_echange(np.log(prix), ressources.EXPOSITIONS).set_index(["iso3", "annee"])
     risque = ModeleRisque()
     lignes, coups = [], []
-    for iso3 in PAYS_PILOTES:
-        croissance_moy, inflation_moy, cc_moy, pv_moy = PROFILS[iso3]
+    for iso3 in pays or PAYS_AFRIQUE:
+        croissance_moy, inflation_moy, cc_moy, pv_moy = profil(iso3)
         pi_moy = np.log1p(inflation_moy / 100)
         g, pi, cc, pv, derniere_crise = croissance_moy, pi_moy, cc_moy, pv_moy, -100
         for annee in annees:

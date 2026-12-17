@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from simulateur.config import PAYS_PILOTES
 from simulateur import collecte, prevision
 from simulateur.ingestion import coups
 from simulateur.modele import demo, geopolitique, ressources
@@ -163,7 +164,7 @@ def test_contexte_sans_aucun_fichier(tmp_path):
 
 def test_chaine_complete_avec_scenario(tmp_path):
     dossier = tmp_path / "propre"
-    demo.ecrire(dossier)
+    demo.ecrire(dossier, pays=list(PAYS_PILOTES))
     resultats = tmp_path / "resultats"
     scenario = Scenario.depuis_texte(["cobalt=-40", "crise:COD=2027"])
     sorties = prevision.executer(
@@ -171,10 +172,11 @@ def test_chaine_complete_avec_scenario(tmp_path):
         est_demo=True, scenario=scenario,
     )
     ecarts = sorties[f"scenario_{scenario.nom}_previsions"]
-    premiere = ecarts[ecarts["annee"] == ecarts["annee"].min()].set_index(["iso3", "variable"])["ecart_mediane"]
+    premiere = ecarts.sort_values("annee").groupby(["iso3", "variable"])["ecart_mediane"].first()
     assert premiere[("COD", "croissance")] < 0
     assert premiere[("MAR", "croissance")] == 0  # le Maroc n'exporte pas de cobalt
     probas = sorties[f"scenario_{scenario.nom}_probabilites"].set_index(["iso3", "annee", "evenement"])
-    assert probas.loc[("COD", 2027, "Crise politique (coup ou tentative)"), "probabilite_scenario"] == 1.0
+    crise = probas.xs("Crise politique (coup ou tentative)", level="evenement").loc["COD"]
+    assert crise.loc[2027, "probabilite_scenario"] == 1.0
     for nom in ["effets_exogenes.csv", "modele_risque_politique.csv", f"graphiques/COD_{scenario.nom}.png"]:
         assert (resultats / nom).exists(), nom

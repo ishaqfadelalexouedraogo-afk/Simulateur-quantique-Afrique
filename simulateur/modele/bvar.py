@@ -22,6 +22,9 @@ import numpy as np
 from scipy import stats
 
 
+SEUIL_ROBUSTE = 4.0
+
+
 @dataclass
 class Posterieur:
     B_n: np.ndarray  # (1+k+m) × k : constante, coefficients de y_{t-1}, puis de x_t
@@ -61,6 +64,9 @@ class BVARHierarchique:
     apriori_exogenes: AprioriExogenes | None = None
     pays: dict[str, Posterieur] = field(default_factory=dict)
     B_commun: np.ndarray | None = None
+    nb_obs_ecartees: int = 0
+    # Tirages des paramètres déjà calculés : (pays, nombre, graine) → (B, Σ, état du générateur).
+    cache_tirages: dict = field(default_factory=dict, repr=False)
 
     @property
     def nb_exogenes(self) -> int:
@@ -83,10 +89,21 @@ class BVARHierarchique:
         X_tous = np.vstack([X_de(d) for d in utilisables.values()])
 
         # Échelle des chocs : résidus d'un AR(1) groupé (sans exogènes), robuste aux colonnes vides.
+        # Avec des dizaines de pays, quelques épisodes extrêmes (hyperinflations au Zimbabwe, en
+        # Angola, en RD Congo…) déformeraient l'estimation commune : on les écarte de l'estimation
+        # commune seulement (au-delà de SEUIL_ROBUSTE écarts-types robustes). Chaque pays garde
+        # toutes ses données dans sa propre estimation.
         X_ar = X_tous[:, : 1 + k]
-        residus = Y_tous - X_ar @ np.linalg.lstsq(X_ar, Y_tous, rcond=None)[0]
-        variances = residus.var(axis=0, ddof=X_ar.shape[1])
+        garde = np.ones(len(Y_tous), dtype=bool)
+        for _ in range(2):
+            residus = Y_tous - X_ar @ np.linalg.lstsq(X_ar[garde], Y_tous[garde], rcond=None)[0]
+            mediane = np.median(residus[garde], axis=0)
+            echelle = np.maximum(1.4826 * np.median(np.abs(residus[garde] - mediane), axis=0), 1e-6)
+            garde = (np.abs((residus - mediane) / echelle) <= SEUIL_ROBUSTE).all(axis=1)
+        self.nb_obs_ecartees = int((~garde).sum())
+        variances = residus[garde].var(axis=0, ddof=X_ar.shape[1])
         echelle = np.sqrt(variances)
+        Y_tous, X_tous = Y_tous[garde], X_tous[garde]
 
         # 1. Estimation commune : régression groupée, ancrée sur les valeurs par défaut pour Γ
         #    (a priori quasi plat sur la constante et la dynamique).
@@ -112,6 +129,7 @@ class BVARHierarchique:
 
         # 3. A posteriori conjugué, pays par pays.
         self.pays = {}
+        self.cache_tirages = {}
         for iso3, d in utilisables.items():
             Y, X = d[0], X_de(d)
             precision = Omega_0_inv + X.T @ X
