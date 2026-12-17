@@ -4,8 +4,10 @@ Toutes les fonctions prennent le détail produit par `validation.backtester` (un
 prévision : origine, pays, horizon, variable, réalisation, quantiles, PIT, CRPS…).
 
 Prudence statistique : les prévisions ne sont pas indépendantes (horizons qui se chevauchent,
-chocs communs à tous les pays comme 2020). Les p-valeurs du test de couverture supposent
-l'indépendance : elles sont donc optimistes, à lire comme des signaux et non comme des preuves.
+chocs communs à tous les pays comme 2020). Le test binomial suppose l'indépendance et serait
+trop sévère. Depuis la phase 7, le verdict repose sur un test « par grappes » : les prévisions
+d'une même année cible forment un bloc, et l'incertitude est mesurée sur la variabilité entre
+années. Une seule mauvaise année (2020) pèse alors pour ce qu'elle est : une année.
 """
 
 from __future__ import annotations
@@ -46,6 +48,39 @@ def tester_couverture(dans: pd.Series, niveau: float = 0.9) -> tuple[float, floa
     return k / n, float(stats.binomtest(k, n, niveau).pvalue)
 
 
+GRAPPES_MIN = 8  # années distinctes nécessaires pour le test par grappes
+
+
+def tester_couverture_grappes(dans: pd.Series, grappes: pd.Series, niveau: float = 0.9) -> tuple[float, float]:
+    """Test de couverture robuste aux chocs communs : variance de la couverture moyenne estimée
+    par grappes (années cibles), jamais plus petite que celle du test binomial. Renvoie
+    (couverture, p-valeur bilatérale) ; repli sur le test binomial avec trop peu de grappes."""
+    dans = dans.astype(float)
+    n = len(dans)
+    if n == 0 or grappes.nunique() < GRAPPES_MIN:
+        return tester_couverture(dans.astype(bool), niveau)
+    couverture = float(dans.mean())
+    g = grappes.nunique()
+    sommes = (dans - couverture).groupby(grappes.to_numpy()).sum()
+    variance = float((sommes**2).sum()) / n**2 * g / (g - 1)
+    variance = max(variance, niveau * (1 - niveau) / n)
+    z = (couverture - niveau) / math.sqrt(variance)
+    return couverture, float(2 * stats.norm.sf(abs(z)))
+
+
+def _grappes(groupe: pd.DataFrame) -> pd.Series | None:
+    if {"origine", "horizon"} <= set(groupe.columns):
+        return groupe["origine"] + groupe["horizon"]
+    return None
+
+
+def _tester(groupe: pd.DataFrame, colonne: str = "dans_90") -> tuple[float, float]:
+    grappes = _grappes(groupe)
+    if grappes is None:
+        return tester_couverture(groupe[colonne])
+    return tester_couverture_grappes(groupe[colonne], grappes)
+
+
 def _verdict(couverture: float, p: float) -> str:
     if math.isnan(p):
         return "—"
@@ -59,19 +94,32 @@ def tableau_calibration(detail: pd.DataFrame, par: list[str]) -> pd.DataFrame:
     lignes = []
     for cles, groupe in detail.groupby(par):
         cles = cles if isinstance(cles, tuple) else (cles,)
-        couverture, p = tester_couverture(groupe["dans_90"])
+        couverture, p = _tester(groupe)
+        p_binomial = tester_couverture(groupe["dans_90"])[1]
         lignes.append(
             dict(zip(par, cles))
             | {
                 "nb_previsions": len(groupe),
                 "couverture_90": round(couverture, 3),
                 "p_valeur": round(p, 3),
+                "p_valeur_binomiale": round(p_binomial, 3),
                 "verdict": _verdict(couverture, p),
                 "couverture_50": round(groupe["dans_50"].mean(), 3),
                 "largeur_90": round((groupe["q95"] - groupe["q05"]).mean(), 2),
             }
         )
     return pd.DataFrame(lignes)
+
+
+def couverture_par_annee(detail: pd.DataFrame, horizon: int = 1) -> pd.DataFrame:
+    """Couverture à 90 % par année cible (une colonne par variable) : révèle les années de choc
+    commun, où presque tous les pays sortent en même temps de leur intervalle."""
+    d = detail[detail["horizon"] == horizon].assign(annee_cible=lambda x: x["origine"] + x["horizon"])
+    if d.empty:
+        return pd.DataFrame()
+    t = d.pivot_table(index="annee_cible", columns="variable", values="dans_90", aggfunc="mean")
+    t["nb_pays"] = d.groupby("annee_cible")["iso3"].nunique()
+    return t.round(2).reset_index()
 
 
 def histogramme_pit(detail: pd.DataFrame, nb_classes: int = 10) -> pd.DataFrame:
@@ -185,8 +233,8 @@ def evaluer_recalibration(detail: pd.DataFrame, annee_coupure: int) -> pd.DataFr
             continue
         f = facteurs[(variable, horizon)]
         apres = _score_conforme(g) <= f
-        avant, p_avant = tester_couverture(g["dans_90"])
-        couverture_apres, p_apres = tester_couverture(pd.Series(apres))
+        avant, p_avant = _tester(g)
+        couverture_apres, p_apres = _tester(g.assign(dans_90=apres))
         lignes.append(
             {
                 "variable": variable,
@@ -231,7 +279,7 @@ def comparer_variantes(details: dict[str, pd.DataFrame]) -> pd.DataFrame:
     for nom, d in details.items():
         d = d.set_index(cles).loc[communs].reset_index()
         for variable, g in d.groupby("variable"):
-            couverture, p = tester_couverture(g["dans_90"])
+            couverture, p = _tester(g)
             lignes.append(
                 {
                     "variante": nom,

@@ -67,6 +67,8 @@ class BVARHierarchique:
     nb_obs_ecartees: int = 0
     # Tirages des paramètres déjà calculés : (pays, nombre, graine) → (B, Σ, état du générateur).
     cache_tirages: dict = field(default_factory=dict, repr=False)
+    # Facteur commun au continent (phase 7) : chocs_communs.FacteurCommun, ou None.
+    facteur_commun: object = field(default=None, repr=False)
 
     @property
     def nb_exogenes(self) -> int:

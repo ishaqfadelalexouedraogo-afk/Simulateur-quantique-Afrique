@@ -31,16 +31,16 @@ def test_donnees_du_tableau(donnees_tableau):
     assert set(d["pays"]) == {"COD", "MAR"}
     assert d["demo"] and "FICTIVES" in d["mention"]
     pays = d["pays"]["COD"]
-    assert len(pays["scenarios"]) == 2 * len(tableau_de_bord.CHOCS_PRIX)
-    ref = pays["scenarios"]["0|0"]
+    assert len(pays["scenarios"]) == 4 * len(tableau_de_bord.CHOCS_PRIX)
+    ref = pays["scenarios"]["0|0|0"]
     assert set(ref["q"]) == {"croissance", "inflation", "compte_courant"}
     assert len(ref["q"]["croissance"]["q50"]) == 3
     crise = ref["p"]["Crise politique (coup ou tentative)"]
     assert len(crise["annuel"]) == 3 and 0 <= crise["periode"] <= 1
     # Crise forcée la première année : probabilité 1 cette année-là.
-    assert pays["scenarios"]["0|1"]["p"]["Crise politique (coup ou tentative)"]["annuel"][0] == 1.0
+    assert pays["scenarios"]["0|1|0"]["p"]["Crise politique (coup ou tentative)"]["annuel"][0] == 1.0
     # Une baisse des prix du cuivre et du cobalt réduit la croissance médiane de la RD Congo.
-    assert pays["scenarios"]["-50|0"]["q"]["croissance"]["q50"][0] < ref["q"]["croissance"]["q50"][0]
+    assert pays["scenarios"]["-50|0|0"]["q"]["croissance"]["q50"][0] < ref["q"]["croissance"]["q50"][0]
 
 
 def test_html_autonome_et_sur(donnees_tableau, tmp_path):

@@ -26,7 +26,7 @@ from simulateur import config
 from simulateur.modele import demo, donnees, ressources
 from simulateur.modele.exogenes import Contexte, Scenario
 from simulateur.modele.preparation import ajuster
-from simulateur.prevision import projeter
+from simulateur.prevision import agreger_continent, projeter
 
 GABARIT = Path(__file__).parent / "modele" / "gabarit_tableau.html"
 CHOCS_PRIX = list(range(-50, 51, 10))
@@ -99,8 +99,10 @@ def construire_donnees(
     )
 
     pays = {}
+    traj_continent = {False: {}, True: {}}  # sans / avec crise continentale forcée
+    combinaisons = [(crise, continent) for continent in (False, True) for crise in (False, True)]
     for iso3, post in modele.pays.items():
-        print(f"  {iso3} : {len(CHOCS_PRIX) * 2} scénarios…")
+        print(f"  {iso3} : {len(CHOCS_PRIX) * len(combinaisons)} scénarios…")
         premiere = post.derniere_annee + 1
         annees = list(range(premiere, premiere + horizon))
         exposition = contexte.expositions.get(iso3, {})
@@ -110,14 +112,22 @@ def construire_donnees(
             if principales else "Aucune matière première modélisée parmi les principales exportations"
         )
         scenarios = {}
-        for crise in (False, True):
+        for crise, continent in combinaisons:
             for choc in CHOCS_PRIX:
                 hypotheses = [f"{c}={choc}" for c in exposition if choc != 0]
                 if crise:
                     hypotheses.append(f"crise:{iso3}={premiere}")
+                if continent:
+                    hypotheses.append(f"crise_continentale={premiere}")
                 scenario = Scenario.depuis_texte(hypotheses) if hypotheses else None
-                resume, probas = projeter(modele, contexte, iso3, horizon, nb_trajectoires, scenario, facteurs)
-                scenarios[f"{choc}|{int(crise)}"] = {"q": _resume_compact(resume), "p": _probas_compactes(probas)}
+                resume, probas, traj = projeter(
+                    modele, contexte, iso3, horizon, nb_trajectoires, scenario, facteurs, avec_trajectoires=True
+                )
+                if choc == 0 and not crise:
+                    traj_continent[continent][iso3] = traj
+                scenarios[f"{choc}|{int(crise)}|{int(continent)}"] = {
+                    "q": _resume_compact(resume), "p": _probas_compactes(probas)
+                }
 
         historique = panel.loc[iso3].iloc[-NB_ANNEES_HISTORIQUE:]
         fmi_pays = fmi[(fmi["iso3"] == iso3) & fmi["annee"].isin(annees)] if not fmi.empty else pd.DataFrame()
@@ -151,8 +161,26 @@ def construire_donnees(
         calibration = pd.read_csv(dossier_validation / "calibration.csv").to_dict(orient="records")
 
     effets = pd.DataFrame(
-        modele.B_commun[1 + len(donnees.NOMS):], index=["termes_echange", "crise_politique"], columns=donnees.NOMS
+        modele.B_commun[1 + len(donnees.NOMS): 3 + len(donnees.NOMS)],
+        index=["termes_echange", "crise_politique"], columns=donnees.NOMS,
     ).round(3)
+    continent = None
+    if modele.facteur_commun is not None:
+        f = modele.facteur_commun
+        def lignes(t):
+            t = t[t["annee"].map(lambda a: isinstance(a, (int, np.integer)))]
+            return [{k: (int(v) if k in ("annee", "nb_pays") else round(float(v), 3)) for k, v in r.items() if pd.notna(v)}
+                    for r in t.to_dict(orient="records")]
+        reference_c, crise_c = agreger_continent(modele, traj_continent[False]), agreger_continent(modele, traj_continent[True])
+        periode = lambda t: float(t.loc[~t["annee"].map(lambda a: isinstance(a, (int, np.integer))), "p_crise_generalisee"].iloc[0])  # noqa: E731
+        hist = f.historique["croissance"]
+        continent = {
+            "p_crise_annuelle": round(f.p_crise, 3),
+            "annees_crise": f.annees_crise,
+            "reference": lignes(reference_c), "crise": lignes(crise_c),
+            "p_periode": {"reference": round(periode(reference_c), 3), "crise": round(periode(crise_c), 3)},
+            "historique": {"annees": [int(a) for a in hist.index], "croissance": [round(float(x), 2) for x in hist]},
+        }
     return {
         "genere_le": date.today().isoformat(),
         "demo": est_demo,
@@ -165,6 +193,7 @@ def construire_donnees(
         "grille": {iso: {"ligne": l, "colonne": c, "nom": NOMS_PAYS[iso]} for iso, (l, c) in GRILLE_AFRIQUE.items()},
         "regions": list(config.REGIONS),
         "nb_obs_ecartees": modele.nb_obs_ecartees,
+        "continent": continent,
         "calibration": calibration,
         "effets": {k: v for k, v in effets.to_dict(orient="index").items()},
         "risque_politique": {"beta": [round(float(b), 3) for b in contexte.risque.beta],
@@ -186,7 +215,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Tableau de bord interactif (phase 5).")
     parser.add_argument("--demo", action="store_true", help="Utiliser des données FICTIVES générées localement")
     parser.add_argument("--horizon", type=int, default=5)
-    parser.add_argument("--trajectoires", type=int, default=2000, help="Par scénario (22 scénarios par pays)")
+    parser.add_argument("--trajectoires", type=int, default=2000, help="Par scénario (44 scénarios par pays)")
     parser.add_argument("--recalibrer", action="store_true", help="Appliquer les facteurs de la phase 4")
     parser.add_argument("--sortie", type=Path, help="Fichier HTML à écrire")
     args = parser.parse_args(argv)

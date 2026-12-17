@@ -14,6 +14,8 @@ Indicateurs :
 
 from __future__ import annotations
 
+import zlib
+
 import numpy as np
 import pandas as pd
 
@@ -71,7 +73,10 @@ def backtester(
                 continue  # on ne prévoit qu'à partir d'une année d'origine complète
             exo = None
             if ctx is not None:
-                exo = ctx.simuler(iso3, origine, horizon, nb_trajectoires, np.random.default_rng(origine + 1))
+                exo = ctx.simuler(
+                    iso3, origine, horizon, nb_trajectoires, np.random.default_rng([origine, zlib.crc32(iso3.encode())]),
+                    rng_commun=np.random.default_rng(origine + 1), facteur=modele.facteur_commun,
+                )
             traj = simuler(modele, iso3, horizon, nb_trajectoires, nb_parametres=200, graine=origine, exogenes=exo)
             historique = passe.loc[iso3]
             for h in range(1, horizon + 1):

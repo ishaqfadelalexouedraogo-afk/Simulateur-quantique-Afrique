@@ -56,15 +56,22 @@ def executer(
         "episodes": evaluation.episodes_extremes(detail).round(2),
         "recalibration_test": evaluation.evaluer_recalibration(detail, coupure),
         "facteurs": evaluation.facteurs_recalibration(detail),
+        "annees": evaluation.couverture_par_annee(detail),
     }
+    complet = "avec contexte et chocs communs"
     if comparer_variantes:
-        print("Comparaison avec le modèle sans contexte (phase 2)…")
+        print("Comparaison avec le modèle sans contexte (phase 2) et sans chocs communs (phase 3)…")
         sans = validation.backtester(panel, depuis, horizon=horizon, nb_trajectoires=nb_trajectoires)
-        sections["variantes"] = evaluation.comparer_variantes(
-            {"phase 2 (macro seule)": sans, "phase 3 (avec contexte)": detail}
+        sans_communs = validation.backtester(
+            panel, depuis, horizon=horizon, nb_trajectoires=nb_trajectoires, contexte=contexte,
+            chocs_communs_actifs=False,
         )
+        sections["variantes"] = evaluation.comparer_variantes(
+            {"phase 2 (macro seule)": sans, "phase 3 (avec contexte)": sans_communs, complet: detail}
+        )
+        sections["annees_sans_chocs_communs"] = evaluation.couverture_par_annee(sans_communs)
     else:
-        sections["variantes"] = evaluation.comparer_variantes({"phase 3 (avec contexte)": detail})
+        sections["variantes"] = evaluation.comparer_variantes({complet: detail})
 
     dossier_sortie.mkdir(parents=True, exist_ok=True)
     detail.to_csv(dossier_sortie / "backtest_detail.csv", index=False)

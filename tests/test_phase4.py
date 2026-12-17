@@ -119,7 +119,10 @@ def test_rapport_complet(tmp_path):
     sortie = tmp_path / "validation"
     sections = valider.executer(dossier, sortie, depuis=2016, horizon=2, nb_trajectoires=300, est_demo=True)
     assert {"calibration", "precision", "brier", "recalibration_test", "variantes"} <= set(sections)
-    assert set(sections["variantes"]["variante"]) == {"phase 2 (macro seule)", "phase 3 (avec contexte)"}
+    assert set(sections["variantes"]["variante"]) == {
+        "phase 2 (macro seule)", "phase 3 (avec contexte)", "avec contexte et chocs communs"
+    }
+    assert {"annees", "annees_sans_chocs_communs"} <= set(sections)
     texte = (sortie / "rapport.md").read_text(encoding="utf-8")
     assert "DONNÉES FICTIVES" in texte and "La promesse « 90 % » est-elle tenue ?" in texte
     for image in ["calibration.png", "pit.png", "couverture_pays.png", "fiabilite.png"]:

@@ -124,6 +124,7 @@ code { font-size: 12px; background: var(--plan); padding: 1px 4px; border-radius
       <input type="range" id="choc" step="10">
     </label>
     <label class="case"><input type="checkbox" id="crise"> Crise politique forcée la première année</label>
+    <label class="case"><input type="checkbox" id="continentale"> Crise continentale (type 2009 ou 2020) la première année</label>
   </nav>
 
   <section aria-labelledby="titre-vue">
@@ -151,6 +152,13 @@ code { font-size: 12px; background: var(--plan); padding: 1px 4px; border-radius
     <div class="tuiles-stat" id="tuiles"></div>
     <div class="legende" id="legende-eventail"></div>
     <div class="trois-colonnes" id="eventails"></div>
+  </section>
+
+  <section aria-labelledby="titre-continent" id="section-continent" hidden>
+    <h2 id="titre-continent">Continent : chocs communs à tous les pays</h2>
+    <p class="note" id="note-continent"></p>
+    <div class="tuiles-stat" id="tuiles-continent"></div>
+    <div class="carte"><table id="tableau-continent"></table></div>
   </section>
 
   <section aria-labelledby="titre-hyp">
@@ -214,14 +222,15 @@ const etat = {
   pays: ISO.includes("CIV") ? "CIV" : ISO[0],
   choc: 0,
   crise: false,
+  continentale: false,
   indicateur: "Récession (croissance < 0 %)",
   region: "",
 };
 const dansRegion = (iso) => !etat.region || D.pays[iso].region === etat.region;
-const cle = () => `${etat.choc}|${etat.crise ? 1 : 0}`;
-const reference = (iso) => D.pays[iso].scenarios["0|0"];
+const cle = () => `${etat.choc}|${etat.crise ? 1 : 0}|${etat.continentale ? 1 : 0}`;
+const reference = (iso) => D.pays[iso].scenarios["0|0|0"];
 const courant = (iso) => D.pays[iso].scenarios[cle()];
-const estReference = () => etat.choc === 0 && !etat.crise;
+const estReference = () => etat.choc === 0 && !etat.crise && !etat.continentale;
 const EVENEMENTS = Object.keys(reference(ISO[0]).p);
 
 // ---------- En-tête et filtres ----------
@@ -261,6 +270,8 @@ function initialiser() {
   choc.min = D.chocs[0]; choc.max = D.chocs[D.chocs.length - 1]; choc.value = 0;
   choc.addEventListener("input", () => { etat.choc = Number(choc.value); rendre(); });
   $("#crise").addEventListener("change", (e) => { etat.crise = e.target.checked; rendre(); });
+  $("#continentale").addEventListener("change", (e) => { etat.continentale = e.target.checked; rendre(); });
+  if (!D.continent) $("#continentale").closest("label").hidden = true;
 
   const ind = $("#choix-indicateur");
   for (const ev of EVENEMENTS) ind.append(el("option", { value: ev }, ev));
@@ -552,14 +563,52 @@ function rendre() {
   $("#valeur-choc").textContent = `${etat.choc > 0 ? "+" : ""}${etat.choc} %`;
   const pays = D.pays[etat.pays];
   const titre = estReference() ? "scénario de référence" :
-    [etat.choc ? `prix ${etat.choc > 0 ? "+" : ""}${etat.choc} %` : null, etat.crise ? `crise politique en ${pays.annees[0]}` : null].filter(Boolean).join(", ");
+    [etat.choc ? `prix ${etat.choc > 0 ? "+" : ""}${etat.choc} %` : null, etat.crise ? `crise politique en ${pays.annees[0]}` : null,
+     etat.continentale ? `crise continentale en ${pays.annees[0]}` : null].filter(Boolean).join(", ");
   $("#titre-pays").textContent = `${pays.nom} : ${titre}`;
   $("#profil-pays").textContent = pays.profil;
   rendreVueEnsemble();
   rendreTuiles();
   rendreLegendeEventail();
   $("#eventails").replaceChildren(...D.variables.map(rendreEventail));
+  rendreContinent();
   rendreHypotheses();
+}
+
+// ---------- Continent ----------
+const entier = (v) => String(Math.round(v));
+function rendreContinent() {
+  const C = D.continent;
+  if (!C) return;
+  $("#section-continent").hidden = false;
+  const lignes = etat.continentale ? C.crise : C.reference;
+  const ref = C.reference;
+  const nb = lignes.length ? lignes[0].nb_pays : 0;
+  const passees = C.annees_crise.length ? C.annees_crise.join(", ") : "aucune";
+  $("#note-continent").textContent =
+    `Certaines années frappent tous les pays à la fois. Crises continentales repérées dans l'historique : ${passees}. ` +
+    `Probabilité estimée d'une crise continentale : ${pct(C.p_crise_annuelle)} par an. ` +
+    `Calculs sur les ${nb} pays qui partent de la même année, avec les mêmes chocs mondiaux dans chaque simulation` +
+    (etat.continentale ? ` ; scénario : crise continentale en ${lignes[0].annee}.` : ".") +
+    " Les curseurs de prix et de crise politique ne s'appliquent pas à ce bloc.";
+  const p = etat.continentale ? C.p_periode.crise : C.p_periode.reference;
+  const tuile = (titre, valeur, detail) => el("div", { class: "tuile" },
+    el("div", { class: "valeur" }, valeur), el("div", { class: "libelle" }, titre), el("div", { class: "ecart" }, detail));
+  const delta = etat.continentale ? ` (référence : ${pct(C.p_periode.reference)})` : "";
+  $("#tuiles-continent").replaceChildren(
+    tuile("Crise généralisée, au moins une année", pct(p), `au moins un tiers des pays en récession la même année${delta}`),
+    tuile(`Pays en récession en ${lignes[0].annee}`, `${entier(lignes[0].pays_en_recession_mediane)} sur ${nb}`,
+      `intervalle à 90 % : ${entier(lignes[0].pays_en_recession_q05)} à ${entier(lignes[0].pays_en_recession_q95)}`));
+  const corps = el("tbody");
+  lignes.forEach((l, i) => corps.append(el("tr", {},
+    el("td", {}, String(l.annee)),
+    el("td", { class: "nombre" }, `${entier(l.pays_en_recession_mediane)} (${entier(l.pays_en_recession_q05)}–${entier(l.pays_en_recession_q95)})`),
+    el("td", { class: "nombre" }, pct(l.p_crise_generalisee) + (etat.continentale ? ` (réf. ${pct(ref[i].p_crise_generalisee)})` : "")),
+    el("td", { class: "nombre" }, `${nombre(l.croissance_mediane_q50)} % (${nombre(l.croissance_mediane_q05)} à ${nombre(l.croissance_mediane_q95)})`))));
+  $("#tableau-continent").replaceChildren(
+    el("thead", {}, el("tr", {}, el("th", {}, "Année"), el("th", { class: "nombre" }, "Pays en récession : médiane (90 %)"),
+      el("th", { class: "nombre" }, "Probabilité de crise généralisée"), el("th", { class: "nombre" }, "Croissance du pays médian (90 %)"))),
+    corps);
 }
 
 initialiser();

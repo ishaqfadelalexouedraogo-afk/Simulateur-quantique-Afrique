@@ -185,9 +185,10 @@ les crises politiques futurs sont simulés, pas lus dans les données.
 
 {synthese_globale(s['calibration'])}
 
-« Conforme » : le test binomial ne rejette pas une couverture de 90 % (seuil 5 %). Ce test suppose des
-prévisions indépendantes, ce qu'elles ne sont pas tout à fait (chocs communs comme 2020) : il est donc
-plutôt indulgent.
+« Conforme » : le test ne rejette pas une couverture de 90 % (seuil 5 %). Les prévisions d'une même
+année ne sont pas indépendantes (chocs communs comme 2020) : le test traite donc chaque année cible comme
+un bloc (`p_valeur`). La p-valeur du test binomial classique, qui suppose l'indépendance, est donnée pour
+comparaison (`p_valeur_binomiale`).
 
 ![Calibration](calibration.png)
 
@@ -222,12 +223,20 @@ probabilité que le simulateur leur donnait l'année précédente. Les {min(25, 
 moins bien anticipés sont listés ; la liste complète est dans `episodes.csv`.
 
 {tableau_markdown(episodes_rares(s['episodes']))}
-## 5. Apport du contexte (matières premières et géopolitique)
+## 5. Apport du contexte (matières premières, géopolitique, chocs communs)
 
-Même jeu de prévisions, avec et sans les modules de la phase 3 :
+Même jeu de prévisions, avec et sans les modules des phases 3 et 7 :
 
 {tableau_markdown(s['variantes'])}
-## 6. Recalibration
+## 6. Chocs communs au continent
+
+Couverture à 90 % à horizon 1 an, par année cible. Une année où presque tous les pays sortent de leur
+intervalle (par ex. 2020) est un choc commun : depuis la phase 7, le modèle le simule explicitement
+(facteur commun estimé sur tous les pays, avec un régime rare de « crise continentale »).
+
+{tableau_markdown(s['annees'])}
+{"Même tableau sans les chocs communs, pour comparaison :" + chr(10) + chr(10) + tableau_markdown(s['annees_sans_chocs_communs']) if 'annees_sans_chocs_communs' in s else ""}
+## 7. Recalibration
 
 Si les intervalles sont trop étroits, on peut les élargir d'un facteur estimé sur les erreurs passées
 (méthode conforme). Test honnête : facteurs estimés sur les origines < {parametres['coupure']}, vérifiés sur

@@ -199,9 +199,11 @@ def simuler_indice(
 
     `chocs_scenario[matiere] = variation en %` est appliquée la première année (ex. cobalt : -30).
     """
-    matieres = [c for c in poids if c in MATIERES]
-    if not matieres:
+    if not any(c in MATIERES for c in poids):
         return np.zeros((nb, horizon))
+    # Les prix de TOUTES les matières sont tirés, dans un ordre fixe : avec le même générateur,
+    # deux pays voient ainsi les mêmes prix mondiaux (chocs communs, phase 7).
+    matieres = sorted(MATIERES)
     vols, corr = parametres_prix(log_prix, matieres)
     L = np.linalg.cholesky(corr)
     z = rng.standard_normal((nb, horizon, len(matieres))) @ L.T
@@ -210,5 +212,5 @@ def simuler_indice(
     for i, c in enumerate(matieres):
         if chocs_scenario and c in chocs_scenario:
             dlog[:, 0, i] += np.log1p(chocs_scenario[c] / 100)
-    w_vec = np.array([poids[c] for c in matieres])
+    w_vec = np.array([poids.get(c, 0.0) for c in matieres])
     return 100 * dlog @ w_vec

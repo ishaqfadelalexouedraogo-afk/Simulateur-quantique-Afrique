@@ -1,6 +1,7 @@
 """Données FICTIVES pour tester la chaîne de modélisation sans accès aux API.
 
-Les séries ont des ordres de grandeur plausibles, avec un choc commun en 2020, des prix de
+Les séries ont des ordres de grandeur plausibles, avec des chocs communs à tous les pays
+(petits chaque année, forts en 2009 et 2020, inflation mondiale en 2008 et 2022), des prix de
 matières premières, des scores de stabilité et des coups d'État simulés. Elles NE SONT PAS
 RÉELLES. Elles sont écrites aux mêmes formats que les phases 1 et 3 : le reste du code les
 traite exactement comme les vraies données.
@@ -46,6 +47,9 @@ def profil(iso3: str) -> tuple[float, float, float, float]:
 
 EFFET_PRIX = (0.06, -0.02, 0.25)  # par point d'indice de termes de l'échange
 EFFET_CRISE = (-3.0, 3.0, -0.8)  # coup réussi (inflation en points de log)
+# Chocs communs plantés : (croissance en points, log-inflation, compte courant en points)
+CRISES_COMMUNES = {2009: (-2.5, 0.0, -1.0), 2020: (-5.0, 0.0, -1.5), 2008: (0.0, 0.03, 0.0), 2022: (0.0, 0.04, 0.0)}
+SENSIBILITE_COMMUNE = (0.5, 1.5)  # chaque pays subit le choc commun avec une intensité propre
 
 
 def _prix(annees: np.ndarray, rng: np.random.Generator) -> pd.DataFrame:
@@ -64,8 +68,14 @@ def generer(
     prix = _prix(annees, rng)
     te = ressources.indice_termes_echange(np.log(prix), ressources.EXPOSITIONS).set_index(["iso3", "annee"])
     risque = ModeleRisque()
+    commun = np.column_stack([rng.normal(0, 0.8, len(annees)), rng.normal(0, 0.01, len(annees)),
+                              rng.normal(0, 0.6, len(annees))])
+    for annee, choc in CRISES_COMMUNES.items():
+        if annee_debut <= annee <= annee_fin:
+            commun[annee - annee_debut] += choc
     lignes, coups = [], []
     for iso3 in pays or PAYS_AFRIQUE:
+        lam = np.random.default_rng(zlib.crc32(iso3.encode()) + 1).uniform(*SENSIBILITE_COMMUNE)
         croissance_moy, inflation_moy, cc_moy, pv_moy = profil(iso3)
         pi_moy = np.log1p(inflation_moy / 100)
         g, pi, cc, pv, derniere_crise = croissance_moy, pi_moy, cc_moy, pv_moy, -100
@@ -75,11 +85,12 @@ def generer(
                 crise, derniere_crise = (1.0 if rng.random() < 0.6 else 0.5), annee
                 coups.append({"iso3": iso3, "annee": int(annee), "crise_politique": crise})
             tot = te["termes_echange"].get((iso3, annee), 0.0)
-            choc_g = rng.standard_t(4) * 1.6 - (5.0 if annee == 2020 else 0.0)
+            f = lam * commun[annee - annee_debut]
+            choc_g = rng.standard_t(4) * 1.6 + f[0]
             g = croissance_moy + 0.4 * (g - croissance_moy) + EFFET_PRIX[0] * tot + EFFET_CRISE[0] * crise + choc_g
             pi = pi_moy + 0.6 * (pi - pi_moy) + (EFFET_PRIX[1] * tot + EFFET_CRISE[1] * crise) / 100
-            pi += rng.standard_t(4) * 0.04
-            cc = cc_moy + 0.6 * (cc - cc_moy) + EFFET_PRIX[2] * tot + EFFET_CRISE[2] * crise + rng.normal(0, 1.8)
+            pi += rng.standard_t(4) * 0.04 + f[1]
+            cc = cc_moy + 0.6 * (cc - cc_moy) + EFFET_PRIX[2] * tot + EFFET_CRISE[2] * crise + rng.normal(0, 1.8) + f[2]
             pv = pv_moy + 0.7 * (pv - pv_moy) - 0.5 * crise + rng.normal(0, 0.2)
             valeurs = {"croissance": g, "inflation": 100 * np.expm1(pi), "compte_courant": cc}
             for v in VARIABLES:

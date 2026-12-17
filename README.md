@@ -279,6 +279,31 @@ python -m simulateur.tableau_de_bord --recalibrer
   30 % cette année-là, 89 % sur les autres années). Les chocs communs à tout le
   continent ne sont pas encore modélisés.
 
+### Phase 7 : chocs communs au continent (disponible)
+
+Certaines années frappent tous les pays à la fois (2009, 2020, l'inflation mondiale de 2022).
+Jusqu'à la phase 6, les chocs de chaque pays étaient tirés indépendamment : ces années-là, la
+plupart des pays sortaient ensemble de leur intervalle à 90 %.
+
+- **Facteur commun** : le modèle est estimé une première fois ; la moyenne annuelle des surprises
+  de tous les autres pays donne le choc commun de l'année. Le modèle est ré-estimé avec ce facteur,
+  et chaque pays y a sa propre sensibilité (a priori 1).
+- **Crises continentales** : le facteur futur est simulé selon deux régimes, normal et « crise
+  continentale » (années où le facteur dépasse 3,5 écarts-types ; probabilité annuelle estimée avec
+  un a priori d'une crise tous les 20 ans).
+- **Même monde pour tous les pays** : dans une simulation donnée, tous les pays voient les mêmes
+  prix mondiaux des matières premières et le même choc commun. D'où de nouvelles probabilités
+  jointes : nombre de pays en récession, probabilité d'une « crise généralisée » (au moins un tiers
+  des pays en récession la même année) → `data/resultats/continent.csv`.
+- **Scénario** : `--scenario crise_continentale=2027` ; case à cocher dans le tableau de bord.
+- **Validation** : le test de couverture traite désormais les prévisions d'une même année comme un
+  bloc ; le rapport compare le modèle avec et sans chocs communs, année par année.
+
+Sur la démo (données fictives), la couverture à 90 % passe de 87,4 % à 89,5 % pour la croissance,
+de 87,6 % à 88,4 % pour l'inflation et de 88,0 % à 89,0 % pour le compte courant. Une année comme
+2020 reste mal couverte (57 %) : elle n'était pas prévisible un an plus tôt, et c'est le rôle des
+autres années (plus de 90 %) de compenser en moyenne.
+
 ## 8. Feuille de route
 
 | Phase | Durée indicative | Livrable |
@@ -290,6 +315,7 @@ python -m simulateur.tableau_de_bord --recalibrer
 | 4. Validation | 1 mois | Rapport de backtesting, calibration à 90 % vérifiée |
 | 5. Interface | 1 mois | Tableau de bord interactif |
 | 6. Extension | continue | 54 pays (fait), mise à jour mensuelle |
+| 7. Chocs communs | fait | Facteur continental, crises généralisées, test par grappes |
 
 ## 9. Limites et éthique
 

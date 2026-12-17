@@ -18,26 +18,46 @@ import numpy as np
 import pandas as pd
 
 from simulateur import config
-from simulateur.modele import demo, donnees, evaluation, graphiques, simulation, validation
+from simulateur.modele import chocs_communs, demo, donnees, evaluation, graphiques, simulation, validation
 from simulateur.modele.exogenes import Contexte, Scenario
 from simulateur.modele.preparation import ajuster
 
 MENTION_DEMO = "DONNÉES FICTIVES – démonstration"
 
 
-def projeter(modele, contexte, iso3, horizon, nb_trajectoires, scenario, facteurs=None):
-    """Même graine pour la référence et le scénario : les écarts ne viennent que des hypothèses."""
+def projeter(modele, contexte, iso3, horizon, nb_trajectoires, scenario, facteurs=None, avec_trajectoires=False):
+    """Même graine pour la référence et le scénario : les écarts ne viennent que des hypothèses.
+
+    Ce qui est commun au continent (prix mondiaux, facteur commun) est tiré avec une graine qui ne
+    dépend que de l'année de départ : la trajectoire n° i décrit le même monde pour tous les pays."""
     graine = zlib.crc32(iso3.encode())
     post = modele.pays[iso3]
     exo = None
     if contexte is not None:
-        exo = contexte.simuler(iso3, post.derniere_annee, horizon, nb_trajectoires, np.random.default_rng(graine), scenario)
+        exo = contexte.simuler(
+            iso3, post.derniere_annee, horizon, nb_trajectoires, np.random.default_rng(graine), scenario,
+            rng_commun=np.random.default_rng(post.derniere_annee), facteur=modele.facteur_commun,
+        )
     traj = simulation.simuler(modele, iso3, horizon, nb_trajectoires, graine=graine, exogenes=exo)
     if facteurs is not None:
         traj = evaluation.appliquer_recalibration(traj, facteurs, donnees.NOMS)
     premiere = post.derniere_annee + 1
     crises = exo[:, :, 1] if exo is not None else None
-    return simulation.resumer(traj, iso3, premiere), simulation.probabilites(traj, iso3, premiere, crises)
+    sortie = (simulation.resumer(traj, iso3, premiere), simulation.probabilites(traj, iso3, premiere, crises))
+    return (*sortie, traj) if avec_trajectoires else sortie
+
+
+def agreger_continent(modele, trajectoires: dict[str, np.ndarray]) -> pd.DataFrame:
+    """Agrégats continentaux, sur les pays qui partent de la même année (la plus fréquente)."""
+    if not trajectoires:
+        return pd.DataFrame()
+    departs = pd.Series({p: modele.pays[p].derniere_annee for p in trajectoires})
+    depart = int(departs.mode().max())
+    retenus = departs.index[departs == depart]
+    j = donnees.NOMS.index("croissance")
+    return chocs_communs.agregats(
+        {p: trajectoires[p][:, :, j] < 0 for p in retenus}, {p: trajectoires[p][:, :, j] for p in retenus}, depart + 1
+    )
 
 
 def executer(
@@ -68,8 +88,11 @@ def executer(
     resumes, probas, ecarts_resume, ecarts_probas = [], [], [], []
     dossier_resultats.mkdir(parents=True, exist_ok=True)
     mention = MENTION_DEMO if est_demo else None
+    trajectoires = {}
     for iso3, post in modele.pays.items():
-        resume, proba = projeter(modele, contexte, iso3, horizon, nb_trajectoires, None, facteurs)
+        resume, proba, trajectoires[iso3] = projeter(
+            modele, contexte, iso3, horizon, nb_trajectoires, None, facteurs, avec_trajectoires=True
+        )
         resumes.append(resume)
         probas.append(proba)
         nom = config.nom_pays(iso3)
@@ -109,9 +132,15 @@ def executer(
                 "valeur": [*np.round(r.beta, 3), round(r.part_reussis, 3), r.nb_obs, r.nb_crises],
             }
         )
-        g = pd.DataFrame(
-            modele.B_commun[1 + len(donnees.NOMS) :], index=["termes_echange", "crise_politique"], columns=donnees.NOMS
-        )
+        noms_exo = ["termes_echange", "crise_politique"]
+        if modele.facteur_commun is not None:
+            noms_exo += chocs_communs.NOMS_FACTEURS
+            f = modele.facteur_commun
+            sorties["facteur_commun"] = f.resume()
+            sorties["continent"] = agreger_continent(modele, trajectoires).round(3)
+            print(f"Chocs communs : crises continentales repérées {f.annees_crise or 'aucune'} ; "
+                  f"probabilité annuelle d'une crise continentale {f.p_crise:.1%}")
+        g = pd.DataFrame(modele.B_commun[1 + len(donnees.NOMS) :], index=noms_exo, columns=donnees.NOMS)
         sorties["effets_exogenes"] = g.round(3).rename_axis("exogene").reset_index()
 
     if backtest_depuis is not None:

@@ -38,11 +38,13 @@ APRIORI = AprioriExogenes(
 @dataclass
 class Scenario:
     """Hypothèses imposées. Syntaxe en ligne de commande :
-    `cobalt=-30` (prix du cobalt -30 % la première année) ; `crise:COD=2027` (crise forcée)."""
+    `cobalt=-30` (prix du cobalt -30 % la première année) ; `crise:COD=2027` (crise forcée) ;
+    `crise_continentale=2027` (choc commun à tout le continent, du type 2009 ou 2020)."""
 
     nom: str = "reference"
     prix: dict[str, float] = field(default_factory=dict)
     crises: dict[str, set[int]] = field(default_factory=dict)
+    crises_continentales: set[int] = field(default_factory=set)
 
     @classmethod
     def depuis_texte(cls, elements: list[str], nom: str | None = None) -> "Scenario":
@@ -50,19 +52,24 @@ class Scenario:
         nom = nom or re.sub(r"[^A-Za-z0-9+-]+", "_", "_".join(elements)).strip("_") or "reference"
         scenario = cls(nom=nom)
         for element in elements:
-            if m := re.fullmatch(r"crise:([A-Za-z]{3})=(\d{4})", element):
+            if m := re.fullmatch(r"crise_continentale=(\d{4})", element):
+                scenario.crises_continentales.add(int(m[1]))
+            elif m := re.fullmatch(r"crise:([A-Za-z]{3})=(\d{4})", element):
                 scenario.crises.setdefault(m[1].upper(), set()).add(int(m[2]))
             elif m := re.fullmatch(r"([a-z_]+)=([+-]?\d+(?:\.\d+)?)", element):
                 if m[1] not in ressources.MATIERES:
                     raise ValueError(f"Matière inconnue « {m[1]} ». Choix : {', '.join(ressources.MATIERES)}")
                 scenario.prix[m[1]] = float(m[2])
             else:
-                raise ValueError(f"Élément de scénario illisible : « {element} » (ex. cobalt=-30 ou crise:COD=2027)")
+                raise ValueError(
+                    f"Élément de scénario illisible : « {element} » "
+                    "(ex. cobalt=-30, crise:COD=2027 ou crise_continentale=2027)"
+                )
         return scenario
 
     @property
     def est_reference(self) -> bool:
-        return not self.prix and not self.crises
+        return not self.prix and not self.crises and not self.crises_continentales
 
 
 @dataclass
@@ -160,12 +167,23 @@ class Contexte:
         nb: int,
         rng: np.random.Generator,
         scenario: Scenario | None = None,
+        rng_commun: np.random.Generator | None = None,
+        facteur=None,
     ) -> np.ndarray:
-        """Trajectoires futures des exogènes : tableau nb × horizon × 2."""
+        """Trajectoires futures des exogènes : nb × horizon × 2 (prix, crise politique), plus les
+        colonnes du facteur commun au continent si `facteur` est fourni (phase 7).
+
+        `rng_commun` tire ce qui est commun à tous les pays (prix mondiaux, facteur commun) :
+        avec la même graine pour tous les pays, la trajectoire n° i décrit le même monde partout.
+        `rng` tire ce qui est propre au pays (crises politiques)."""
         scenario = scenario or Scenario()
+        rng_commun = rng_commun or rng
         te = ressources.simuler_indice(
-            self.expositions.get(iso3, {}), self.log_prix, horizon, nb, rng, scenario.prix
+            self.expositions.get(iso3, {}), self.log_prix, horizon, nb, rng_commun, scenario.prix
         )
+        commun = None
+        if facteur is not None:
+            commun = facteur.simuler(horizon, nb, rng_commun, sorted(scenario.crises_continentales), annee_depart)
         historique_crises = self.crises[self.crises["iso3"] == iso3].set_index("annee")["crise_politique"]
         crises = self.risque.simuler(
             self.stabilite_recente(iso3),
@@ -176,4 +194,5 @@ class Contexte:
             rng,
             scenario.crises.get(iso3),
         )
-        return np.stack([te, crises], axis=-1)
+        exo = np.stack([te, crises], axis=-1)
+        return exo if commun is None else np.concatenate([exo, commun], axis=-1)
