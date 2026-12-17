@@ -52,6 +52,14 @@ PINK_SHEET = {
 }
 
 
+# Prix mondiaux du FMI (portail data.imf.org, ligne « World ») → matières de l'outil.
+PRIX_FMI = {
+    "POILAPSP": "petrole", "PNGASEU": "gaz", "PCOALAU": "charbon", "PURAN": "uranium",
+    "PCOPP": "cuivre", "PALUM": "bauxite", "PIORECR": "minerai_fer",
+    "PCOCO": "cacao", "PCOFFROB": "cafe", "PCOTTIND": "coton",
+}
+
+
 class FormatInconnu(ValueError):
     pass
 
@@ -62,6 +70,7 @@ class Import:
     table: pd.DataFrame
     ignores: list[str]
     millesime: date | None = None
+    source_millesime: str | None = None  # « contenu » si la date vient du fichier lui-même
 
 
 # --- Lecture brute ----------------------------------------------------------------------------
@@ -196,6 +205,48 @@ def _fmi_weo(t: pd.DataFrame, nom: str, millesime: date | None) -> Import:
     return Import("fmi_weo", table.reset_index(drop=True), ignores, millesime)
 
 
+def _premiere_annee(v) -> float:
+    """« 2024 » → 2024 ; « FY2024/25 » → 2024 (choix prudent : l'année suivante reste une prévision)."""
+    m = re.search(r"(\d{4})", _cellule(v))
+    return float(m[1]) if m else np.nan
+
+
+def _fmi_portail(t: pd.DataFrame, millesime: date | None) -> list[Import]:
+    """Export CSV du nouveau portail de données du FMI (data.imf.org, jeu « WEO ») : une ligne par
+    série « PAYS.INDICATEUR.A ». Donne les 5 indicateurs de l'outil et les prix mondiaux."""
+    if millesime is None and "PUBLICATION_DATE" in t.columns:
+        dates = t["PUBLICATION_DATE"].map(_cellule).str[:10]
+        dates = dates[dates.str.fullmatch(r"\d{4}-\d{2}-\d{2}")]
+        millesime = date.fromisoformat(dates.iloc[0]) if len(dates) else None
+    imp_source = "contenu" if millesime else None
+    millesime = millesime or date.today()
+    parties = t["SERIES_CODE"].map(_cellule).str.split(".", expand=True)
+    t = t.assign(iso=parties[0].str.upper(), code=parties[1], fin=t["LATEST_ACTUAL_ANNUAL_DATA"].map(_premiere_annee))
+    if parties.shape[1] > 2:
+        t = t[parties[2].isin(["A", None])]
+    sortie = []
+
+    long, ignores = _filtrer(_en_long(t, "iso", "code", ["fin"]), CODES_FMI)
+    valide = long["fin"] > 1900
+    long["est_prevision"] = np.where(valide, long["annee"] > long["fin"], long["annee"] >= millesime.year)
+    table = long.assign(source="fmi_portail_import", millesime=millesime.isoformat())
+    table = table[["iso3", "indicateur", "annee", "valeur", "source", "est_prevision", "millesime"]]
+    table = table.astype({"annee": "int64", "valeur": "float64", "est_prevision": "bool"})
+    imp = Import("fmi_weo", table.reset_index(drop=True), [f"{len(ignores)} autres indicateurs du FMI"] if ignores else [], millesime)
+    imp.source_millesime = imp_source
+    sortie.append(imp)
+
+    prix = _en_long(t[t["code"].isin(PRIX_FMI) & (t["iso"] == "G001")], "iso", "code")
+    if len(prix):
+        # Les prix publiés au-delà de l'année écoulée sont des projections : on ne les garde pas.
+        prix = prix[prix["annee"] < millesime.year]
+        prix = pd.DataFrame({"annee": prix["annee"], "matiere": prix["indicateur"].map(PRIX_FMI), "prix": prix["valeur"]})
+        prix = prix[prix["prix"] > 0].astype({"annee": "int64"}).reset_index(drop=True)
+        absentes = sorted((set(PINK_SHEET.values()) | set(PRIX_FMI.values())) - set(prix["matiere"]))
+        sortie.append(Import("prix", prix, [f"pas de prix FMI pour : {', '.join(absentes)}"] if absentes else []))
+    return sortie
+
+
 def _pink_sheet(lignes: list[list]) -> Import | None:
     for i, ligne in enumerate(lignes[:40]):
         noms = [_cellule(c).lower() for c in ligne]
@@ -235,6 +286,8 @@ def lire_fichier(chemin: Path, millesime: date | None = None) -> list[Import]:
             resultats.append(_banque_mondiale(_tableau(lignes, i), "Series Code"))
         elif (i := _entete(lignes, ["ISO", "WEO Subject Code"])) is not None:
             resultats.append(_fmi_weo(_tableau(lignes, i), chemin.name, millesime))
+        elif (i := _entete(lignes, ["SERIES_CODE", "LATEST_ACTUAL_ANNUAL_DATA"])) is not None:
+            resultats += _fmi_portail(_tableau(lignes, i), millesime)
         elif (i := _entete(lignes, ["iso3", "indicateur", "annee", "valeur"])) is not None:
             resultats += _generique(_tableau(lignes, i), millesime)
         elif (i := _entete(lignes, ["annee", "matiere", "prix"])) is not None:
@@ -306,7 +359,14 @@ def enregistrer(imp: Import, dossier_propre: Path) -> Path:
         _fusionner(chemin, imp.table, ["iso3", "indicateur", "annee"], *parquet)
     elif imp.type == "prix":
         chemin = dossier_propre / "prix_matieres.csv"
-        _fusionner(chemin, imp.table, ["annee", "matiere"], pd.read_csv, lambda t, p: t.to_csv(p, index=False))
+        # Une matière importée remplace toute la série existante (et non année par année) : deux
+        # sources peuvent exprimer un prix dans des unités différentes (cacao en $/kg ou en $/t),
+        # et les mélanger créerait de faux krachs.
+        table = imp.table
+        if chemin.exists():
+            ancien = pd.read_csv(chemin)
+            table = pd.concat([ancien[~ancien["matiere"].isin(table["matiere"])], table], ignore_index=True)
+        table.sort_values(["matiere", "annee"]).to_csv(chemin, index=False)
     elif imp.type == "coups":
         chemin = dossier_propre / "coups.parquet"
         imp.table.to_parquet(chemin, index=False)

@@ -37,6 +37,8 @@ h3 { font-size: 14px; margin: 0 0 8px; font-weight: 600; }
   border: 2px solid var(--alerte); color: var(--alerte); font-weight: 700; border-radius: 8px;
   padding: 8px 14px; margin: 12px 0 0; display: inline-block;
 }
+.bandeau-demo[hidden], .sources[hidden] { display: none; }
+.sources { color: var(--encre-2); font-size: 13px; margin: 6px 0 0; }
 .filtres {
   display: flex; flex-wrap: wrap; gap: 16px 28px; align-items: end; position: sticky; top: 0; z-index: 5;
   background: var(--plan); padding: 14px 0; margin: 12px 0 8px; border-bottom: 1px solid var(--grille);
@@ -111,6 +113,7 @@ code { font-size: 12px; background: var(--plan); padding: 1px 4px; border-radius
     <h1>Simulateur probabiliste des économies africaines</h1>
     <p class="sous-titre" id="sous-titre"></p>
     <p class="bandeau-demo" id="bandeau-demo" hidden></p>
+    <p class="sources" id="sources" hidden></p>
   </header>
 
   <nav class="filtres" aria-label="Filtres">
@@ -244,6 +247,12 @@ function initialiser() {
     const b = $("#bandeau-demo");
     b.hidden = false;
     b.textContent = `⚠ ${D.mention} : ces chiffres ne décrivent aucun pays réel.`;
+  }
+  if (D.provenance && !D.demo) {
+    const s = $("#sources");
+    s.hidden = false;
+    s.textContent = `Données : ${D.provenance.presentes.join(" · ")}` +
+      (D.provenance.manquantes.length ? ` — manquantes : ${D.provenance.manquantes.join(" · ")}` : "");
   }
   const sel = $("#choix-pays");
   for (const region of D.regions) {

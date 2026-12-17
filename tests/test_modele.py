@@ -13,7 +13,7 @@ from simulateur.modele.preparation import ajuster
 
 
 def test_transformation_inflation_reversible():
-    x = np.array([-5.0, 0.0, 3.0, 250.0, 23_000.0])
+    x = np.array([-5.0, 0.0, 3.0, 250.0, 950.0])  # réversible sous la borne de 1 000 %
     np.testing.assert_allclose(donnees.inverser("inflation", donnees.transformer("inflation", x)), x)
     np.testing.assert_array_equal(donnees.transformer("croissance", x), x)
 

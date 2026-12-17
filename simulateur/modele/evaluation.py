@@ -219,18 +219,31 @@ def _score_conforme(d: pd.DataFrame) -> pd.Series:
     return np.where(d["observe"] >= d["mediane"], haut, bas)
 
 
+# Resserrer est plus risqué qu'élargir : un facteur < 1 estimé sur une période calme a fait tomber
+# la couverture à 84 % sur la période suivante (démo, phase 8). On ne resserre donc qu'avec une
+# marge : l'intervalle doit contenir 93 % des réalisations passées, pas seulement 90 %, et on ne
+# resserre que si l'excès de largeur est statistiquement net (verdict « trop large »). Sur les
+# données réelles, resserrer une inflation couverte à 93 % (écart non significatif) la faisait tomber à 84 %.
+MARGE_RESSERREMENT = 0.03
+
+
 def facteurs_recalibration(detail: pd.DataFrame, niveau: float = 0.9) -> pd.DataFrame:
-    """Facteur d'élargissement (jamais de resserrement) par variable et horizon, par la méthode
-    conforme : quantile ⌈(n+1)·niveau⌉/n des scores. Garantit une couverture ≥ niveau sur des
-    données échangeables avec la période d'estimation."""
+    """Facteur d'élargissement ou de resserrement par variable et horizon, par la méthode conforme :
+    quantile ⌈(n+1)·niveau⌉/n des scores. Garantit une couverture ≥ niveau sur des données
+    échangeables avec la période d'estimation."""
+
+    def quantile_conforme(scores, q):
+        return float(scores[min(math.ceil((len(scores) + 1) * q), len(scores)) - 1])
+
     lignes = []
     for (variable, horizon), g in detail.groupby(["variable", "horizon"]):
         scores = np.sort(_score_conforme(g))
         n = len(scores)
-        rang = min(math.ceil((n + 1) * niveau), n) - 1
-        # Jamais de resserrement : un facteur < 1 estimé sur une période calme a fait tomber la
-        # couverture sous 90 % sur la période suivante (démo : 84 %). La promesse est un minimum.
-        ligne = {"variable": variable, "horizon": horizon, "nb": n, "facteur": round(max(float(scores[rang]), 1.0), 3)}
+        facteur = quantile_conforme(scores, niveau)
+        if facteur < 1:
+            trop_large = _verdict(*_tester(g)) == "trop large" if "dans_90" in g.columns else True
+            facteur = min(quantile_conforme(scores, min(niveau + MARGE_RESSERREMENT, 1.0)), 1.0) if trop_large else 1.0
+        ligne = {"variable": variable, "horizon": horizon, "nb": n, "facteur": round(facteur, 3)}
         if {"p_evenement", "obs_evenement", "evenement"} <= set(g.columns):
             a, b = ajuster_platt(g["p_evenement"], g["obs_evenement"])
             ligne |= {"evenement": g["evenement"].iloc[0], "proba_a": round(a, 4), "proba_b": round(b, 4)}

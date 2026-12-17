@@ -52,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             destination = fichiers.enregistrer(imp, args.dossier)
             print(f"{chemin.name} → {fichiers.resumer(imp)} → {destination}")
-            if imp.type == "fmi_weo" and args.millesime is None and fichiers.millesime_depuis_nom(chemin.name) is None:
+            if imp.type == "fmi_weo" and args.millesime is None and fichiers.millesime_depuis_nom(chemin.name) is None and imp.source_millesime != "contenu":
                 print("  (millésime inconnu : date du jour retenue ; précisez --millesime AAAA-MM-JJ)")
             if imp.ignores:
                 print(f"  Ignoré(s) : {', '.join(imp.ignores[:15])}{' …' if len(imp.ignores) > 15 else ''}")

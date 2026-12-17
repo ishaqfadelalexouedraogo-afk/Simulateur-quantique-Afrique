@@ -162,3 +162,36 @@ def test_format_inconnu(tmp_path, capsys):
     f.write_text("a,b\n1,2\n")
     assert importer.main([str(f), "--dossier", str(tmp_path / "p")]) == 1
     assert "format non reconnu" in capsys.readouterr().err
+
+
+def test_portail_fmi(tmp_path):
+    """Export CSV du nouveau portail data.imf.org (jeu WEO) : séries « PAYS.CODE.A »."""
+    entete = "DATASET,SERIES_CODE,COUNTRY,INDICATOR,PUBLICATION_DATE,LATEST_ACTUAL_ANNUAL_DATA,2023,2024,2025,2026"
+    lignes = [
+        entete,
+        'IMF.RES:WEO(9.0.0),CIV.NGDP_RPCH.A,Côte d\'Ivoire,Growth,2026-10-13T02:00:00Z,2024,6.6,6.0,6.5,6.0',
+        'IMF.RES:WEO(9.0.0),ETH.PCPIPCH.A,Ethiopia,Inflation,2026-10-13T02:00:00Z,FY2024/25,30.2,21.0,13.0,10.0',
+        'IMF.RES:WEO(9.0.0),FRA.NGDP_RPCH.A,France,Growth,2026-10-13T02:00:00Z,2025,1.1,1.1,0.9,1.0',
+        'IMF.RES:WEO(9.0.0),CIV.NGDP.A,Côte d\'Ivoire,Nominal GDP,2026-10-13T02:00:00Z,2024,1,2,3,4',
+        'IMF.RES:WEO(9.0.0),G001.PCOCO.A,World,Cocoa,2026-10-13T02:00:00Z,,3300,7800,"8,100.5",6000',
+    ]
+    chemin = tmp_path / "dataset_IMF.RES_WEO_9.0.0.csv"
+    chemin.write_text("\ufeff" + "\n".join(lignes), encoding="utf-8")
+    imports = fichiers.lire_fichier(chemin)
+    fmi = next(i for i in imports if i.type == "fmi_weo")
+    assert fmi.millesime == date(2026, 10, 13) and fmi.source_millesime == "contenu"
+    t = fmi.table.set_index(["iso3", "indicateur", "annee"])
+    assert set(t.index.get_level_values("iso3")) == {"CIV", "ETH"}  # France et PIB nominal ignorés
+    assert not t.loc[("CIV", "NGDP_RPCH", 2024), "est_prevision"] and t.loc[("CIV", "NGDP_RPCH", 2025), "est_prevision"]
+    assert t.loc[("ETH", "PCPIPCH", 2025), "est_prevision"]  # exercice 2024/25 : 2025 reste une prévision
+    prix = next(i for i in imports if i.type == "prix").table
+    assert prix["annee"].max() == 2025  # 2026 est une projection
+    assert prix.set_index("annee").loc[2025, "prix"] == pytest.approx(8100.5)
+
+    # Une matière réimportée remplace toute sa série (pas de mélange d'unités entre sources).
+    (tmp_path / "propre").mkdir()
+    pd.DataFrame({"annee": [2020, 2021], "matiere": "cacao", "prix": [2.4, 2.5]}).to_csv(tmp_path / "propre" / "prix_matieres.csv", index=False)
+    for imp in imports:
+        fichiers.enregistrer(imp, tmp_path / "propre")
+    cacao = pd.read_csv(tmp_path / "propre" / "prix_matieres.csv")
+    assert cacao["prix"].min() > 1000 and len(cacao) == 3

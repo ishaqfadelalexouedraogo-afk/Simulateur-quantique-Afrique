@@ -160,6 +160,7 @@ python -m simulateur.importer FICHIER [FICHIER ...]
 | Croissance, inflation, compte courant, ressources | data.worldbank.org, page de l'indicateur, « CSV » | le ZIP tel quel, ou le CSV `API_…` |
 | Plusieurs indicateurs d'un coup, gouvernance (WGI) | databank.worldbank.org, export CSV ou Excel | le fichier exporté |
 | Dette, solde budgétaire, prévisions du FMI | imf.org, base « World Economic Outlook » (téléchargement complet par pays) | `WEOApr2025all.xlsx` ou `.xls` |
+| Les mêmes, plus les prix mondiaux des matières premières | data.imf.org, jeu « World Economic Outlook (WEO) », export CSV | `dataset_…_IMF.RES_WEO_….csv` |
 | Prix des matières premières | Banque mondiale, « Commodity Markets » (Pink Sheet), données historiques | `CMO-Historical-Data-Annual.xlsx` |
 | Coups d'État | Base de Powell et Thyne (Université du Kentucky) | `powell_thyne_coups_final.txt` |
 | Autres sources (BAD, BCEAO, BEAC…) | — | CSV `iso3, indicateur, annee, valeur` |
@@ -250,7 +251,7 @@ La commande ré-estime le modèle chaque année depuis 2005, à horizon 1 à 3 a
 | Est-il plus précis que les références ? | CRPS comparé au modèle naïf, à la moyenne historique du pays et, quand des millésimes WEO ont été conservés, aux prévisions du FMI |
 | Ses probabilités d'événements sont-elles fiables ? | Score de Brier et compétence par rapport à la fréquence passée de l'événement, diagramme de fiabilité, liste des épisodes rares les moins bien anticipés |
 | Le contexte de la phase 3 apporte-t-il quelque chose ? | Mêmes prévisions avec et sans le contexte (matières premières et géopolitique) |
-| Peut-on corriger les intervalles ? | **Recalibration conforme** : un facteur d'élargissement par variable et par horizon, estimé sur la première moitié des années et **vérifié sur la seconde** |
+| Peut-on corriger les intervalles ? | **Recalibration conforme** : un facteur d'élargissement (ou de resserrement prudent) par variable et par horizon, estimé sur la première moitié des années et **vérifié sur la seconde** |
 
 Le test de couverture suppose des prévisions indépendantes, ce qu'elles ne sont pas tout à fait (chocs communs comme 2020). Ses verdicts sont donc plutôt indulgents.
 
@@ -340,9 +341,9 @@ autres années (plus de 90 %) de compenser en moyenne.
 - **Chocs communs** : les années ordinaires passées sont rééchantillonnées, et le catalogue des
   crises continentales comprend désormais une flambée des prix alimentaires et énergétiques
   (type 2008 ou 2022), en plus d'une récession mondiale.
-- **Élargir, jamais resserrer** : la recalibration des intervalles ne peut plus les rétrécir.
-  Sur la démo, un resserrement estimé sur une période calme faisait tomber la couverture à 84 %
-  sur la période suivante.
+- **Resserrer avec prudence** : sur la démo, un resserrement estimé sur une période calme
+  faisait tomber la couverture à 84 % sur la période suivante. La recalibration ne resserre donc
+  un intervalle que s'il contient encore 93 % des réalisations passées (voir « Données réelles »).
 - **Probabilités d'événements** : le rapport mesure l'« écart de fiabilité » (quand le simulateur
   annonce p %, l'événement survient-il p % du temps ?) et teste une correction de Platt hors
   échantillon. Elle n'est appliquée (`--recalibrer`) que là où elle améliore le score de Brier sur
@@ -381,6 +382,32 @@ budgétaire est un peu trop étroit (87–88 %) ; la recalibration le corrige ma
 légèrement (93–94 % à 2–3 ans). Limites : l'inflation des prix à la consommation remplace le
 déflateur du PIB ; la part de dette en devises n'est pas modélisée (elle passe par les
 ajustements) ; pas de probabilité de défaut de paiement, faute de base d'événements de défaut.
+
+### Premiers résultats sur données réelles (FMI, WEO d'octobre 2026)
+
+Premier passage de toute la chaîne sur des données réelles : l'export CSV du portail data.imf.org
+(54 pays, 5 indicateurs depuis 1980, prix mondiaux de 10 matières). Il manque encore la Banque
+mondiale (le FMI la remplace), la base des coups d'État (le risque politique reste à sa valeur a
+priori, la même pour tous les pays) et les prix de l'or, du cobalt, du lithium et du manganèse.
+
+Ce que les données réelles ont imposé :
+- **Inflation bornée entre −50 % et 1 000 % par an.** L'hyperinflation du Zimbabwe (231 millions
+  de % en 2008) faisait diverger les simulations et les scores. Au-delà de 1 000 %, la valeur se
+  lit « 1 000 % ou plus », dans les données comme dans les prévisions et la validation.
+- **Estimation sur les 15 dernières années de chaque pays.** Avec toute l'histoire depuis 1980,
+  le modèle ramenait la RD Congo vers ses hyperinflations des années 1990 (médiane 2027 : 55 %,
+  pour 7 % observés en 2025). Sur le backtest réel, 15 ans donnent la meilleure inflation (CRPS
+  7,1 contre 7,8) sans dégrader le reste. Réglage : `FENETRE_ANNEES` dans
+  `simulateur/modele/preparation.py`.
+- **Resserrer les intervalles trop larges, avec prudence.** Dette et solde budgétaire couvraient
+  96 à 100 % au lieu de 90 %. La recalibration peut maintenant les resserrer, si l'excès de
+  largeur est statistiquement net et en visant 93 %. Hors échantillon : dette 91 %, solde 92–95 %.
+
+Couverture des intervalles à 90 % (backtest 2005-2025, avant recalibration) : croissance 88–89 %,
+inflation 90–92 %, compte courant 87–89 %, dette 96–98 %, solde budgétaire 99–100 %. Le modèle
+bat la prévision naïve de 11 à 39 % selon la variable (CRPS). Points faibles : les probabilités de
+déficit public > 5 % sont trop élevées (40 % annoncés, 26 % observés) ; pour le Zimbabwe, le
+modèle prévoit encore une inflation très élevée (médiane 2027 : 174 %) quand le FMI prévoit 5 %.
 
 ## 8. Feuille de route
 

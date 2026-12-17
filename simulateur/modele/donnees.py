@@ -32,18 +32,31 @@ VARIABLES_DETTE: list[Variable] = [
 TOUTES_VARIABLES = VARIABLES + VARIABLES_DETTE
 
 
-# L'inflation africaine connaît des épisodes extrêmes (RDC 1994 : plus de 20 000 %).
-# On la modélise en log, ce qui stabilise la variance et interdit une inflation < -100 %.
+# L'inflation africaine connaît des épisodes extrêmes (RDC 1994 : plus de 20 000 % ; Zimbabwe
+# 2008 : plus de 200 millions de %). On la modélise en log, ce qui stabilise la variance, et on la
+# borne : au-delà de 1 000 % par an, l'ampleur exacte n'a plus de sens économique pour une prévision
+# (la monnaie est abandonnée) et elle ferait diverger les simulations. Une valeur de 1 000 % se lit
+# donc « 1 000 % ou plus », dans les données comme dans les prévisions et la validation.
+INFLATION_MIN, INFLATION_MAX = -50.0, 1000.0
+
+
 def transformer(nom: str, valeurs):
     if nom == "inflation":
-        return 100 * np.log1p(np.maximum(np.asarray(valeurs, dtype=float), -99.0) / 100)
+        return 100 * np.log1p(np.clip(np.asarray(valeurs, dtype=float), INFLATION_MIN, INFLATION_MAX) / 100)
     return np.asarray(valeurs, dtype=float)
 
 
 def inverser(nom: str, valeurs):
     if nom == "inflation":
-        return 100 * np.expm1(np.asarray(valeurs, dtype=float) / 100)
+        return np.clip(100 * np.expm1(np.minimum(np.asarray(valeurs, dtype=float), 1e3) / 100), INFLATION_MIN, INFLATION_MAX)
     return np.asarray(valeurs, dtype=float)
+
+
+def bornes_transformees() -> tuple[np.ndarray, np.ndarray]:
+    """Bornes de chaque variable dans l'espace du modèle (± inf hors inflation)."""
+    bas = np.array([transformer(n, INFLATION_MIN) if n == "inflation" else -np.inf for n in NOMS], dtype=float)
+    haut = np.array([transformer(n, INFLATION_MAX) if n == "inflation" else np.inf for n in NOMS], dtype=float)
+    return bas, haut
 
 
 def _dernier_millesime_fmi(dossier: Path) -> Path | None:
@@ -78,7 +91,9 @@ def charger_panel(dossier_propre: Path) -> pd.DataFrame:
     long = pd.concat(morceaux, ignore_index=True).sort_values("priorite")
     long = long.drop_duplicates(["iso3", "annee", "variable"], keep="first")
     panel = long.pivot_table(index=["iso3", "annee"], columns="variable", values="valeur", aggfunc="first")
-    return panel.reindex(columns=NOMS).sort_index()
+    panel = panel.reindex(columns=NOMS).sort_index()
+    panel["inflation"] = panel["inflation"].clip(INFLATION_MIN, INFLATION_MAX)
+    return panel
 
 
 def previsions_fmi(dossier_propre: Path) -> pd.DataFrame:

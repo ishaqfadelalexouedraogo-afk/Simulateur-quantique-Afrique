@@ -79,6 +79,21 @@ def _probas_compactes(probas: pd.DataFrame) -> dict:
     return sortie
 
 
+def sources_disponibles(dossier_propre: Path) -> dict:
+    """Sources présentes ou absentes, pour qu'un lecteur sache sur quoi reposent les chiffres."""
+    presentes, manquantes = [], []
+    fmi = sorted(dossier_propre.glob("fmi_weo_*.parquet"))
+    (presentes.append(f"FMI WEO ({fmi[-1].stem.removeprefix('fmi_weo_')})") if fmi else manquantes.append("FMI WEO"))
+    for fichier, nom, absent in [
+        ("banque_mondiale.parquet", "Banque mondiale", "Banque mondiale (le FMI la remplace)"),
+        ("coups.parquet", "coups d'État (Powell et Thyne)", "coups d'État : risque politique par défaut, identique pour tous les pays"),
+        ("prix_matieres.csv", "prix des matières premières", "prix des matières premières"),
+        ("expositions.csv", "UN Comtrade", "UN Comtrade (parts d'exportation approximatives)"),
+    ]:
+        (presentes.append(nom) if (dossier_propre / fichier).exists() else manquantes.append(absent))
+    return {"presentes": presentes, "manquantes": manquantes}
+
+
 def construire_donnees(
     dossier_propre: Path,
     horizon: int = 5,
@@ -189,6 +204,7 @@ def construire_donnees(
         "genere_le": date.today().isoformat(),
         "demo": est_demo,
         "mention": MENTION_DEMO if est_demo else None,
+        "provenance": sources_disponibles(dossier_propre),
         "recalibre": facteurs is not None,
         "nb_trajectoires": nb_trajectoires,
         "chocs": CHOCS_PRIX,

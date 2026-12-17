@@ -238,8 +238,9 @@ intervalle (par ex. 2020) est un choc commun : depuis la phase 7, le modèle le 
 {"Même tableau sans les chocs communs, pour comparaison :" + chr(10) + chr(10) + tableau_markdown(s['annees_sans_chocs_communs']) if 'annees_sans_chocs_communs' in s else ""}
 ## 7. Recalibration
 
-Si les intervalles sont trop étroits, on peut les élargir d'un facteur estimé sur les erreurs passées
-(méthode conforme). Test honnête : facteurs estimés sur les origines < {parametres['coupure']}, vérifiés sur
+Si les intervalles sont trop étroits, on les élargit d'un facteur estimé sur les erreurs passées
+(méthode conforme) ; s'ils sont trop larges, on les resserre, mais avec une marge : l'intervalle
+resserré doit encore contenir 93 % des réalisations passées. Test honnête : facteurs estimés sur les origines < {parametres['coupure']}, vérifiés sur
 les origines suivantes.
 
 {tableau_markdown(s['recalibration_test'])}

@@ -110,3 +110,40 @@ def test_anciens_fichiers_de_facteurs_toujours_acceptes(colonnes):
         brutes, brutes, pd.DataFrame({"variable": ["inflation"], "horizon": [1], "facteur": [1.1]}), 2026
     )
     assert out["probabilite"].item() == 0.2
+
+
+def test_resserrement_avec_marge():
+    """Des intervalles deux fois trop larges sont resserrés, mais en visant 93 % et non 90 %."""
+    from simulateur.modele import evaluation as ev
+
+    rng = np.random.default_rng(3)
+    obs = rng.standard_normal(2000)
+    detail = pd.DataFrame({
+        "variable": "croissance", "horizon": 1, "observe": obs,
+        "mediane": 0.0, "q05": -2 * 1.645, "q95": 2 * 1.645,
+    })
+    f = ev.facteurs_recalibration(detail)["facteur"].iloc[0]
+    assert 0.5 < f < 1.0
+    couverture = (np.abs(obs) <= f * 2 * 1.645).mean()
+    assert couverture == pytest.approx(0.93, abs=0.015)
+
+
+def test_inflation_bornee():
+    from simulateur.modele import donnees
+
+    x = donnees.transformer("inflation", [2.3e8, -80.0, 5.0])
+    assert np.allclose(donnees.inverser("inflation", x), [1000.0, -50.0, 5.0])
+    assert donnees.inverser("inflation", [1e6])[0] == 1000.0  # pas de débordement numérique
+
+
+def test_fenetre_glissante(monkeypatch):
+    """Seules les 15 dernières années de chaque pays servent à l'estimation."""
+    from simulateur.modele import preparation
+
+    index = pd.MultiIndex.from_product([["AAA", "BBB"], range(1980, 2026)], names=["iso3", "annee"])
+    panel = pd.DataFrame({"croissance": 3.0, "inflation": 5.0, "compte_courant": -2.0}, index=index)
+    panel.loc[("BBB", slice(2021, 2025)), :] = np.nan  # BBB s'arrête en 2020
+    monkeypatch.setattr(preparation, "FENETRE_ANNEES", 15)
+    entrees, annees = preparation.preparer_avec_annees(panel)
+    assert annees["AAA"].min() == 2012 and annees["AAA"].max() == 2025  # paires 2011→2012 … 2024→2025
+    assert annees["BBB"].min() == 2007 and entrees["BBB"][4] == 2020

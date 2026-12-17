@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 
 from simulateur.modele.bvar import BVARHierarchique
-from simulateur.modele.donnees import NOMS, inverser
+from simulateur.modele.donnees import NOMS, bornes_transformees, inverser
 
 QUANTILES = (0.05, 0.25, 0.50, 0.75, 0.95)  # 5 % – 95 % = intervalle à 90 %
 DDL_STUDENT = 5  # queues épaisses : les crises sont plus fréquentes que sous une loi normale
@@ -59,6 +59,7 @@ def simuler(
     trajectoires = np.empty((nb_trajectoires, horizon, k))
     facteur = np.sqrt((DDL_STUDENT - 2) / DDL_STUDENT)  # chocs Student-t de covariance Σ
     empiriques = modele.chocs_standardises
+    bas, haut = bornes_transformees()
     for h in range(horizon):
         if empiriques is not None:
             # Surprises passées rééchantillonnées (forme réelle des chocs), à l'échelle Σ du pays.
@@ -70,6 +71,7 @@ def simuler(
         y = B[:, 0, :] + np.einsum("nj,njk->nk", y, B[:, 1 : 1 + k, :]) + chocs
         if m:
             y = y + np.einsum("nj,njk->nk", exogenes[:, h, :], B[:, 1 + k :, :])
+        y = np.clip(y, bas, haut)  # l'état reste dans le domaine où les données ont un sens
         trajectoires[:, h, :] = y
 
     for j, nom in enumerate(NOMS):
