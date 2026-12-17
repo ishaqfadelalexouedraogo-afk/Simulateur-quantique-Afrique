@@ -41,6 +41,15 @@ ECART_MAX_DEPART = 2  # années de données budgétaires manquantes que l'on acc
 BORNE_AJUSTEMENT = 4.0  # écarts-types robustes (annulations PPTE/IADM)
 POIDS_COMMUN_AJUSTEMENT = 10.0  # années « fictives » données à la moyenne commune
 POIDS_COMMUN_VARIANCE = 5.0
+# Bornes des surprises de solde, en écarts-types robustes : au-delà, il s'agit surtout d'erreurs
+# ou de ruptures de séries (Guinée équatoriale : écart-type de 90 points de PIB).
+BORNE_SOLDE = 6.0
+
+
+def _ecart_robuste(x) -> float:
+    """Écart-type estimé par la médiane des écarts absolus : insensible à quelques valeurs aberrantes."""
+    x = np.asarray(x, dtype=float)
+    return 1.4826 * float(np.median(np.abs(x - np.median(x)))) + 1e-6
 
 
 def charger_finances(dossier_propre: Path) -> pd.DataFrame:
@@ -97,10 +106,20 @@ class ModeleDette:
     NOMS_PENTES = ("inertie", "croissance", "dette_passee", "crise_politique")
 
     @classmethod
-    def ajuster(cls, panel: pd.DataFrame, finances: pd.DataFrame, crises: pd.DataFrame) -> "ModeleDette | None":
+    def ajuster(
+        cls, panel: pd.DataFrame, finances: pd.DataFrame, crises: pd.DataFrame, fenetre: int | None = None
+    ) -> "ModeleDette | None":
+        """`fenetre` : n'estimer que sur les `fenetre` dernières années de chaque pays. Avec toute
+        l'histoire, les soldes moyens des années 1980-2000 et les annulations de dette PPTE
+        rendaient le modèle trop optimiste (solde surestimé de 1,2 point à 3 ans, dette sous-estimée
+        de 4,3 points). Testé sur le backtest réel avec 15 ans, le biais empirait et les intervalles
+        devenaient trop étroits : par défaut, toute l'histoire est utilisée."""
         if finances.empty or finances.dropna().empty:
             return None
         t = _table(panel, finances, crises)
+        if fenetre is not None:
+            fin = t.dropna(subset=["dette", "solde_budgetaire"]).groupby("iso3")["annee"].max()
+            t = t[t["annee"] > t["iso3"].map(fin) - fenetre]
         reg = t.dropna(subset=["solde_budgetaire", "solde_prec", "dette_prec", "croissance"])
         if len(reg) < 40 or reg["iso3"].nunique() < 3:
             return None
@@ -120,30 +139,41 @@ class ModeleDette:
         par_pays = brut.groupby(reg["iso3"])
         a_hat, n = par_pays.mean(), par_pays.size()
         residus = brut - reg["iso3"].map(a_hat)
-        sigma2 = float(residus.var())
-        a_bar = float(a_hat.mean())
-        tau2 = max(float(a_hat.var()) - float((sigma2 / n).mean()), 0.1 * sigma2 / n.mean())
+        # Échelles robustes : avec des variances classiques, quelques séries aberrantes (Guinée
+        # équatoriale, São Tomé, Libye) portaient l'écart-type commun à 17 points de PIB, et le
+        # rapprochement vers ce commun élargissait les intervalles de tous les pays (couverture
+        # réelle 99-100 % au lieu de 90 %).
+        s_pays = residus.groupby(reg["iso3"]).apply(_ecart_robuste)
+        s_commun = float(s_pays.median())
+        sigma2 = s_commun**2
+        a_bar = float(a_hat.median())
+        tau2 = max(_ecart_robuste(a_hat) ** 2 - float((sigma2 / n).mean()), 0.1 * sigma2 / n.mean())
         poids = tau2 / (tau2 + sigma2 / n)
         constantes = (poids * a_hat + (1 - poids) * a_bar).to_dict()
-        s2_pays = residus.groupby(reg["iso3"]).var().fillna(sigma2)
-        ecarts = np.sqrt((n * s2_pays + POIDS_COMMUN_VARIANCE * sigma2) / (n + POIDS_COMMUN_VARIANCE)).to_dict()
-        z = (residus / reg["iso3"].map(ecarts)).to_numpy()
-        chocs_solde = (z - z.mean()) / z.std()
+        # Rapprochement en log (les échelles sont multiplicatives).
+        log_s = (n * np.log(s_pays) + POIDS_COMMUN_VARIANCE * np.log(s_commun)) / (n + POIDS_COMMUN_VARIANCE)
+        ecarts = np.exp(log_s).to_dict()
+        z = (residus / reg["iso3"].map(ecarts)).clip(-BORNE_SOLDE, BORNE_SOLDE).to_numpy()
+        chocs_solde = z - np.median(z)
 
         # 3. Ajustements (« stock-flux ») : moyenne et échelle par pays, rapprochées du commun.
         aj = t.dropna(subset=["ajustement"])
         m_pays, n_aj = aj.groupby("iso3")["ajustement"].median(), aj.groupby("iso3").size()
         m_commun = float(aj["ajustement"].median())
         moyennes = ((n_aj * m_pays + POIDS_COMMUN_AJUSTEMENT * m_commun) / (n_aj + POIDS_COMMUN_AJUSTEMENT)).to_dict()
-        ecart_rob = lambda x: 1.4826 * float((x - x.median()).abs().median()) + 1e-6  # noqa: E731
+        ecart_rob = _ecart_robuste
         e_commun = ecart_rob(aj["ajustement"])
         e_pays = aj.groupby("iso3")["ajustement"].apply(ecart_rob)
         echelles = np.sqrt((n_aj * e_pays**2 + POIDS_COMMUN_VARIANCE * e_commun**2) / (n_aj + POIDS_COMMUN_VARIANCE)).to_dict()
         za = ((aj["ajustement"] - aj["iso3"].map(moyennes)) / aj["iso3"].map(echelles)).clip(-BORNE_AJUSTEMENT, BORNE_AJUSTEMENT)
         za = za.to_numpy()
-        chocs_aj = za - za.mean()
+        # Centrage sur la médiane, pas sur la moyenne : les ajustements sont asymétriques (une
+        # dévaluation alourdit fortement la dette en devises) et leur moyenne dépasse leur médiane.
+        # Centrer sur la moyenne effaçait cette asymétrie et sous-estimait la dette (biais de
+        # −1 point par an sur le backtest réel).
+        chocs_aj = za - np.median(za)
 
-        return cls(pentes, constantes, a_bar, ecarts, float(np.sqrt(sigma2)), chocs_solde, moyennes, m_commun,
+        return cls(pentes, constantes, a_bar, ecarts, s_commun, chocs_solde, moyennes, m_commun,
                    echelles, e_commun, chocs_aj, finances, panel, nb_obs=len(reg))
 
     def depart(self, iso3: str, annee: int) -> tuple[float, float] | None:

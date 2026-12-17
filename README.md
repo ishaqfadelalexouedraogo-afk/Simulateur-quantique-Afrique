@@ -404,11 +404,21 @@ Ce que les données réelles ont imposé :
   96 à 100 % au lieu de 90 %. La recalibration peut maintenant les resserrer, si l'excès de
   largeur est statistiquement net et en visant 93 %. Hors échantillon : dette 91 %, solde 92–95 %.
 
-Couverture des intervalles à 90 % (backtest 2005-2025, avant recalibration) : croissance 88–89 %,
-inflation 90–92 %, compte courant 87–89 %, dette 96–98 %, solde budgétaire 99–100 %. Le modèle
-bat la prévision naïve de 11 à 39 % selon la variable (CRPS). Points faibles : les probabilités de
-déficit public > 5 % sont trop élevées (40 % annoncés, 26 % observés) ; pour le Zimbabwe, le
-modèle prévoit encore une inflation très élevée (médiane 2027 : 174 %) quand le FMI prévoit 5 %.
+- **Échelles robustes dans le modèle budgétaire.** Quelques séries aberrantes (Guinée
+  équatoriale : écart-type de 90 points de PIB, São Tomé, Libye) portaient l'incertitude
+  budgétaire « commune » à 17 points de PIB, et tous les pays en héritaient. Avec des médianes
+  d'écarts absolus, elle tombe à 1,8 point : la dette et le solde budgétaire couvrent 88 à 93 %
+  (au lieu de 96 à 100 %), et la probabilité d'un déficit > 5 % du PIB est juste (27 % annoncés,
+  26 % observés, contre 40 % avant).
+
+Couverture des intervalles à 90 % (backtest 2005-2025, avant recalibration) : croissance 88–90 %,
+inflation 90–92 %, compte courant 87–89 %, dette 91–93 %, solde budgétaire 88–91 %. Le modèle
+bat la prévision naïve de 17 à 39 % selon la variable (CRPS). Points faibles : en valeur médiane,
+la dette est un peu moins bien prévue que par « dette inchangée » (biais de −1 point par an,
+concentré sur 2013-2016 et 2020, chocs continentaux qu'aucun modèle ne voyait venir ; proche de
+zéro sur 2021-2025) ; pour le Zimbabwe, le modèle prévoit encore une inflation très élevée
+(médiane 2027 : 174 %) quand le FMI prévoit 5 % ; pour la Zambie, il ignore la restructuration de
+la dette (médiane 2027 : 100 % du PIB, contre 77 % pour le FMI).
 
 **Stabilité politique (WGI, export Data360 de la Banque mondiale).** Avec les scores de
 stabilité politique 1996-2025, le risque de coup d'État n'est plus le même pour tous les pays :

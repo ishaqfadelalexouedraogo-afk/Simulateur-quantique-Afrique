@@ -94,3 +94,20 @@ def test_backtest_inclut_la_dette(jeu):
     assert set(x["evenement"]) == {"Dette publique > 70 % du PIB"}
     t = evaluation.tableau_calibration(x, ["variable"])
     assert 0.6 < t["couverture_90"].item() <= 1.0
+
+
+def test_un_pays_aberrant_ne_gonfle_pas_les_autres(jeu):
+    """Une série budgétaire aberrante (±90 points de PIB, comme la Guinée équatoriale dans les
+    données réelles) ne doit pas élargir l'incertitude budgétaire des autres pays."""
+    _, panel, contexte, modele = jeu
+    finances = contexte.finances.copy()
+    aberrant = PAYS_TEST[0]
+    rng = np.random.default_rng(0)
+    lignes = finances.index.get_level_values("iso3") == aberrant
+    finances.loc[lignes, "solde_budgetaire"] = rng.normal(0, 90, lignes.sum())
+    m = dette.ModeleDette.ajuster(panel, finances, contexte.crises)
+    autres = [p for p in PAYS_TEST[1:] if p in modele.dette.ecart_type_solde]
+    avant = np.median([modele.dette.ecart_type_solde[p] for p in autres])
+    apres = np.median([m.ecart_type_solde[p] for p in autres])
+    assert apres == pytest.approx(avant, rel=0.15)
+    assert m.ecart_type_solde[aberrant] > 5 * apres  # le pays aberrant garde, lui, sa forte incertitude
