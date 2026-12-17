@@ -9,9 +9,10 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.ticker import MaxNLocator  # noqa: E402
+import numpy as np
 import pandas as pd  # noqa: E402
 
-from simulateur.modele.donnees import VARIABLES  # noqa: E402
+from simulateur.modele.donnees import TOUTES_VARIABLES  # noqa: E402
 
 SERIE = "#257de0"
 TEXTE = "#191919"
@@ -30,9 +31,11 @@ def eventail(
 ) -> Path:
     """`historique` : index = année, colonnes = variables (unités d'origine).
     `resume` : sortie de simulation.resumer pour un pays."""
-    fig, axes = plt.subplots(1, len(VARIABLES), figsize=(13, 4.2), constrained_layout=True)
-    for ax, var in zip(axes, VARIABLES):
-        hist = historique[var.nom].dropna().iloc[-NB_ANNEES_HISTORIQUE:]
+    variables = [v for v in TOUTES_VARIABLES if (resume["variable"] == v.nom).any()]
+    fig, axes = plt.subplots(1, len(variables), figsize=(4.4 * len(variables), 4.2), constrained_layout=True)
+    for ax, var in zip(np.atleast_1d(axes), variables):
+        hist = (historique[var.nom] if var.nom in historique else pd.Series(dtype=float)).dropna()
+        hist = hist.iloc[-NB_ANNEES_HISTORIQUE:]
         prev = resume[resume["variable"] == var.nom].sort_values("annee")
         # Relier la dernière observation au début de l'éventail.
         if not hist.empty:
@@ -59,7 +62,7 @@ def eventail(
         for cote in ("top", "right", "left"):
             ax.spines[cote].set_visible(False)
         ax.spines["bottom"].set_color(GRILLE)
-    poignees, libelles = axes[0].get_legend_handles_labels()
+    poignees, libelles = np.atleast_1d(axes)[0].get_legend_handles_labels()
     fig.legend(poignees, libelles, loc="outside lower center", ncol=len(libelles), fontsize=9, frameon=False)
     if mention:
         titre = f"{titre}   [{mention}]"

@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 
 from simulateur import config
-from simulateur.modele import chocs_communs, demo, donnees, evaluation, graphiques, simulation, validation
+from simulateur.modele import chocs_communs, demo, dette, donnees, evaluation, graphiques, simulation, validation
 from simulateur.modele.exogenes import Contexte, Scenario
 from simulateur.modele.preparation import ajuster
 
@@ -41,15 +41,30 @@ def projeter(modele, contexte, iso3, horizon, nb_trajectoires, scenario, facteur
     traj = simulation.simuler(modele, iso3, horizon, nb_trajectoires, graine=graine, exogenes=exo)
     premiere = post.derniere_annee + 1
     crises = exo[:, :, 1] if exo is not None else None
-    if facteurs is not None:
-        brutes = simulation.probabilites(traj, iso3, premiere, crises)
-        traj = evaluation.appliquer_recalibration(traj, facteurs, donnees.NOMS)
-        probas = evaluation.appliquer_recalibration_probabilites(
-            brutes, simulation.probabilites(traj, iso3, premiere, crises), facteurs, premiere
+    # Dette publique (phase 9) : identité comptable sur les trajectoires de croissance et d'inflation.
+    finances = None
+    if modele.dette is not None:
+        finances = modele.dette.simuler(
+            iso3, post.derniere_annee, traj[:, :, donnees.NOMS.index("croissance")],
+            traj[:, :, donnees.NOMS.index("inflation")], crises, np.random.default_rng([graine, 9]),
         )
+
+    def _probas(t, f):
+        p = simulation.probabilites(t, iso3, premiere, crises)
+        return p if f is None else pd.concat([p, dette.probabilites(f, iso3, premiere)], ignore_index=True)
+
+    if facteurs is not None:
+        brutes = _probas(traj, finances)
+        traj = evaluation.appliquer_recalibration(traj, facteurs, donnees.NOMS)
+        if finances is not None:
+            finances = evaluation.appliquer_recalibration(finances, facteurs, dette.NOMS_DETTE)
+        probas = evaluation.appliquer_recalibration_probabilites(brutes, _probas(traj, finances), facteurs, premiere)
     else:
-        probas = simulation.probabilites(traj, iso3, premiere, crises)
-    sortie = (simulation.resumer(traj, iso3, premiere), probas)
+        probas = _probas(traj, finances)
+    resume = simulation.resumer(traj, iso3, premiere)
+    if finances is not None:
+        resume = pd.concat([resume, dette.resumer(finances, iso3, premiere)], ignore_index=True)
+    sortie = (resume, probas)
     return (*sortie, traj) if avec_trajectoires else sortie
 
 
@@ -104,14 +119,17 @@ def executer(
         nom = config.nom_pays(iso3)
         periode = f"{post.derniere_annee + 1}-{post.derniere_annee + horizon}"
         fmi_pays = fmi[fmi["iso3"] == iso3] if not fmi.empty else None
+        historique = panel.loc[iso3]
+        if contexte is not None and contexte.finances is not None and iso3 in contexte.finances.index.get_level_values("iso3"):
+            historique = historique.join(contexte.finances.loc[iso3], how="outer")
         graphiques.eventail(
-            panel.loc[iso3], resume, f"{nom} – prévisions probabilistes {periode}",
+            historique, resume, f"{nom} – prévisions probabilistes {periode}",
             dossier_resultats / "graphiques" / f"{iso3}.png", fmi_pays, mention,
         )
         if scenario is not None and not scenario.est_reference:
             resume_s, proba_s = projeter(modele, contexte, iso3, horizon, nb_trajectoires, scenario, facteurs)
             graphiques.eventail(
-                panel.loc[iso3], resume_s, f"{nom} – scénario « {scenario.nom} » {periode}",
+                historique, resume_s, f"{nom} – scénario « {scenario.nom} » {periode}",
                 dossier_resultats / "graphiques" / f"{iso3}_{scenario.nom}.png", fmi_pays, mention,
             )
             cles = ["iso3", "annee", "variable"]
@@ -148,6 +166,8 @@ def executer(
                   f"probabilité annuelle d'une crise continentale {f.p_crise:.1%}")
         g = pd.DataFrame(modele.B_commun[1 + len(donnees.NOMS) :], index=noms_exo, columns=donnees.NOMS)
         sorties["effets_exogenes"] = g.round(3).rename_axis("exogene").reset_index()
+        if modele.dette is not None:
+            sorties["modele_dette"] = modele.dette.resume()
 
     if backtest_depuis is not None:
         print(f"Backtesting depuis {backtest_depuis} (ré-estimation chaque année)…")

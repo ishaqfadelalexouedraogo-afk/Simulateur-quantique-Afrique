@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from simulateur.modele import geopolitique, ressources
+from simulateur.modele import dette, geopolitique, ressources
 from simulateur.modele.bvar import AprioriExogenes
 
 NOMS_EXOGENES = ["termes_echange", "crise_politique"]
@@ -81,6 +81,7 @@ class Contexte:
     expositions: dict[str, dict[str, float]]
     risque: geopolitique.ModeleRisque
     sources: dict[str, str]
+    finances: pd.DataFrame | None = None  # (iso3, annee) × [dette, solde_budgetaire] (phase 9)
 
     @classmethod
     def construire(
@@ -118,6 +119,11 @@ class Contexte:
                 stabilite = bm.set_index(["iso3", "annee"])["valeur"].sort_index()
         sources["stabilite"] = f"{len(stabilite)} observations WGI" if len(stabilite) else "absente : stabilité moyenne"
 
+        finances = dette.charger_finances(dossier_propre)
+        sources["finances"] = (
+            f"dette et solde budgétaire FMI, {finances.index.get_level_values('iso3').nunique()} pays"
+            if len(finances) else "aucune donnée budgétaire FMI : pas de prévision de dette"
+        )
         contexte = cls(
             ressources.indice_termes_echange(log_prix, expositions),
             crises,
@@ -126,6 +132,7 @@ class Contexte:
             expositions,
             geopolitique.ModeleRisque(),
             sources,
+            finances,
         )
         return contexte.restreindre(jusqu_a)
 
@@ -141,6 +148,9 @@ class Contexte:
                 crises=garde_annee(self.crises),
                 stabilite=self.stabilite[self.stabilite.index.get_level_values("annee") <= jusqu_a],
                 log_prix=None if self.log_prix is None else self.log_prix[self.log_prix.index <= jusqu_a],
+                finances=None if self.finances is None else self.finances[
+                    self.finances.index.get_level_values("annee") <= jusqu_a
+                ],
             )
         risque = geopolitique.ModeleRisque()
         if len(ctx.stabilite):

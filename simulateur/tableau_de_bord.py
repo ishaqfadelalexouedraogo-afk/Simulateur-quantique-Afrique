@@ -34,6 +34,7 @@ NB_ANNEES_HISTORIQUE = 15
 MENTION_DEMO = "DONNÉES FICTIVES – démonstration"
 
 NOMS_PAYS = config.NOMS_PAYS
+NOMS_TOUTES = [v.nom for v in donnees.TOUTES_VARIABLES]
 
 # Carte schématique (« tile grid ») : une case par pays, position approximative (ligne, colonne).
 GRILLE_AFRIQUE = {
@@ -56,7 +57,7 @@ def _resume_compact(resume: pd.DataFrame) -> dict:
     sortie = {}
     for variable, g in resume.groupby("variable"):
         g = g.sort_values("annee")
-        sortie[variable] = {q: [round(float(v), 2) for v in g[q]] for q in ["q05", "q25", "q50", "q75", "q95"]}
+        sortie[variable] = {q: [round(float(v), 1) for v in g[q]] for q in ["q05", "q25", "q50", "q75", "q95"]}
     return sortie
 
 
@@ -70,10 +71,10 @@ def _probas_compactes(probas: pd.DataFrame) -> dict:
         evenement = ligne["evenement"]
         if evenement.endswith(SUFFIXE_PERIODE):
             cle = evenement.removesuffix(SUFFIXE_PERIODE)
-            sortie.setdefault(cle, {"annuel": [], "periode": None})["periode"] = round(float(ligne["probabilite"]), 3)
+            sortie.setdefault(cle, {"annuel": [], "periode": None})["periode"] = round(float(ligne["probabilite"]), 2)
         else:
             sortie.setdefault(evenement, {"annuel": [], "periode": None})["annuel"].append(
-                round(float(ligne["probabilite"]), 3)
+                round(float(ligne["probabilite"]), 2)
             )
     return sortie
 
@@ -129,7 +130,10 @@ def construire_donnees(
                     "q": _resume_compact(resume), "p": _probas_compactes(probas)
                 }
 
-        historique = panel.loc[iso3].iloc[-NB_ANNEES_HISTORIQUE:]
+        historique = panel.loc[iso3]
+        if contexte.finances is not None and iso3 in contexte.finances.index.get_level_values("iso3"):
+            historique = historique.join(contexte.finances.loc[iso3], how="outer")
+        historique = historique.reindex(columns=NOMS_TOUTES).iloc[-NB_ANNEES_HISTORIQUE:]
         fmi_pays = fmi[(fmi["iso3"] == iso3) & fmi["annee"].isin(annees)] if not fmi.empty else pd.DataFrame()
         pays[iso3] = {
             "nom": config.nom_pays(iso3),
@@ -141,11 +145,11 @@ def construire_donnees(
             "annees": annees,
             "historique": {
                 "annees": [int(a) for a in historique.index],
-                **{v: [None if pd.isna(x) else round(float(x), 2) for x in historique[v]] for v in donnees.NOMS},
+                **{v: [None if pd.isna(x) else round(float(x), 2) for x in historique[v]] for v in NOMS_TOUTES},
             },
             "fmi": {
                 v: {str(int(a)): round(float(x), 2) for a, x in fmi_pays[fmi_pays["variable"] == v][["annee", "valeur"]].values}
-                for v in donnees.NOMS
+                for v in NOMS_TOUTES
             } if not fmi_pays.empty else {},
             "exposition": [
                 {"matiere": ressources.MATIERES[c].libelle, "part": round(w, 3)}
@@ -188,7 +192,8 @@ def construire_donnees(
         "recalibre": facteurs is not None,
         "nb_trajectoires": nb_trajectoires,
         "chocs": CHOCS_PRIX,
-        "variables": [{"nom": v.nom, "libelle": v.libelle, "unite": v.unite} for v in donnees.VARIABLES],
+        "variables": [{"nom": v.nom, "libelle": v.libelle, "unite": v.unite} for v in donnees.TOUTES_VARIABLES],
+        "variables_modele": [{"nom": v.nom, "libelle": v.libelle, "unite": v.unite} for v in donnees.VARIABLES],
         "pays": pays,
         "grille": {iso: {"ligne": l, "colonne": c, "nom": NOMS_PAYS[iso]} for iso, (l, c) in GRILLE_AFRIQUE.items()},
         "regions": list(config.REGIONS),

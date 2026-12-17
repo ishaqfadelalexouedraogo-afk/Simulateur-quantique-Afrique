@@ -231,7 +231,9 @@ const cle = () => `${etat.choc}|${etat.crise ? 1 : 0}|${etat.continentale ? 1 : 
 const reference = (iso) => D.pays[iso].scenarios["0|0|0"];
 const courant = (iso) => D.pays[iso].scenarios[cle()];
 const estReference = () => etat.choc === 0 && !etat.crise && !etat.continentale;
-const EVENEMENTS = Object.keys(reference(ISO[0]).p);
+// Union des événements de tous les pays : la dette n'est prévue que là où le FMI publie des données.
+const EVENEMENTS = [...new Set(ISO.flatMap((iso) => Object.keys(reference(iso).p)))];
+const periodeOu = (s, ev, defaut = null) => (s.p[ev] ? s.p[ev].periode : defaut);
 
 // ---------- En-tête et filtres ----------
 function initialiser() {
@@ -314,7 +316,14 @@ function rendreVueEnsemble() {
     const donnees = D.pays[iso];
     const bouton = el("button", { class: "case-pays", type: "button", style: `grid-row:${g.ligne + 1};grid-column:${g.colonne + 1}` }, iso);
     if (donnees) {
-      const p = reference(iso).p[etat.indicateur].periode;
+      const p = periodeOu(reference(iso), etat.indicateur);
+      if (p === null) {
+        bouton.disabled = true;
+        bouton.title = `${g.nom} : ${etat.indicateur}, pas de données`;
+        bouton.setAttribute("aria-label", `${g.nom} : ${etat.indicateur}, pas de données`);
+        grille.append(bouton);
+        continue;
+      }
       const c = classe(p);
       bouton.classList.add("avec-donnees");
       if (iso === etat.pays) bouton.classList.add("selection");
@@ -349,11 +358,11 @@ function rendreVueEnsemble() {
   for (const ev of EVENEMENTS) tete.append(el("th", { class: "nombre" }, ev));
   tete.append(el("th", { class: "nombre" }, "Croissance médiane, 1re année"));
   const corps = el("tbody");
-  const tries = ISO.filter(dansRegion).sort((a, b) => reference(b).p[etat.indicateur].periode - reference(a).p[etat.indicateur].periode);
+  const tries = ISO.filter(dansRegion).sort((a, b) => periodeOu(reference(b), etat.indicateur, -1) - periodeOu(reference(a), etat.indicateur, -1));
   for (const iso of tries) {
     const r = reference(iso);
     const ligne = el("tr", { class: "cliquable" + (iso === etat.pays ? " selection" : ""), tabindex: "0" }, el("td", {}, D.pays[iso].nom));
-    for (const ev of EVENEMENTS) ligne.append(el("td", { class: "nombre" }, pct(r.p[ev].periode)));
+    for (const ev of EVENEMENTS) ligne.append(el("td", { class: "nombre" }, r.p[ev] ? pct(r.p[ev].periode) : "—"));
     ligne.append(el("td", { class: "nombre" }, `${nombre(r.q.croissance.q50[0])} %`));
     ligne.addEventListener("click", () => selectionnerPays(iso));
     ligne.addEventListener("keydown", (e) => { if (e.key === "Enter") selectionnerPays(iso); });
@@ -370,6 +379,7 @@ function rendreTuiles() {
   const conteneur = $("#tuiles");
   conteneur.replaceChildren();
   for (const ev of EVENEMENTS) {
+    if (!courant(etat.pays).p[ev]) continue;
     const p = courant(etat.pays).p[ev].periode, p0 = reference(etat.pays).p[ev].periode;
     const tuile = el("div", { class: "tuile" },
       el("div", { class: "valeur" }, pct(p)),
@@ -550,8 +560,8 @@ function rendreHypotheses() {
   const corps = el("tbody");
   const noms = { termes_echange: "Prix des matières (+1 pt d'indice)", crise_politique: "Crise politique (coup réussi)" };
   for (const [k, v] of Object.entries(D.effets))
-    corps.append(el("tr", {}, el("td", {}, noms[k] || k), ...D.variables.map((x) => el("td", { class: "nombre" }, nombre(v[x.nom])))));
-  eff.replaceChildren(el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Effet sur"), ...D.variables.map((x) => el("th", { class: "nombre" }, x.libelle)))), corps));
+    corps.append(el("tr", {}, el("td", {}, noms[k] || k), ...D.variables_modele.map((x) => el("td", { class: "nombre" }, nombre(v[x.nom])))));
+  eff.replaceChildren(el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Effet sur"), ...D.variables_modele.map((x) => el("th", { class: "nombre" }, x.libelle)))), corps));
   eff.append(el("p", { class: "note", style: "margin-top:8px" }, "Moyenne des pays, en points (inflation : points de log). Sources : "));
   const ul = el("ul", { class: "simple" });
   for (const [k, v] of Object.entries(D.sources)) ul.append(el("li", {}, `${k} : ${v}`));
@@ -570,7 +580,7 @@ function rendre() {
   rendreVueEnsemble();
   rendreTuiles();
   rendreLegendeEventail();
-  $("#eventails").replaceChildren(...D.variables.map(rendreEventail));
+  $("#eventails").replaceChildren(...D.variables.filter((v) => courant(etat.pays).q[v.nom]).map(rendreEventail));
   rendreContinent();
   rendreHypotheses();
 }

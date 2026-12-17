@@ -75,6 +75,8 @@ class BVARHierarchique:
     # ainsi l'asymétrie réelle (l'inflation surprend plus souvent à la hausse) et l'épaisseur réelle
     # des queues, variable par variable. « student » : loi de Student symétrique à 5 degrés de liberté.
     forme_chocs: str = "empirique"
+    # Modèle de la dette publique (phase 9) : dette.ModeleDette, ou None sans données budgétaires.
+    dette: object = field(default=None, repr=False)
     chocs_standardises: np.ndarray | None = field(default=None, repr=False)
 
     @property

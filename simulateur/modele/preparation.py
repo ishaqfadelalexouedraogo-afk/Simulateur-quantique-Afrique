@@ -6,6 +6,7 @@ import pandas as pd
 
 from simulateur.modele import chocs_communs
 from simulateur.modele.bvar import BVARHierarchique
+from simulateur.modele.dette import ModeleDette
 from simulateur.modele.donnees import paires_consecutives, panel_transforme
 from simulateur.modele.exogenes import APRIORI, Contexte
 
@@ -54,11 +55,13 @@ def ajuster(
         return BVARHierarchique(**options).ajuster(entrees)
     apriori = options.pop("apriori_exogenes", APRIORI)
     modele = BVARHierarchique(apriori_exogenes=apriori, **options).ajuster(entrees)
-    if not chocs_communs_actifs:
-        return modele
-    facteur = chocs_communs.FacteurCommun.estimer(chocs_communs.residus(modele, entrees, annees))
-    modele = BVARHierarchique(apriori_exogenes=chocs_communs.apriori_avec_facteur(apriori), **options).ajuster(
-        chocs_communs.ajouter_facteur(entrees, annees, facteur)
-    )
-    modele.facteur_commun = facteur
+    if chocs_communs_actifs:
+        facteur = chocs_communs.FacteurCommun.estimer(chocs_communs.residus(modele, entrees, annees))
+        modele = BVARHierarchique(apriori_exogenes=chocs_communs.apriori_avec_facteur(apriori), **options).ajuster(
+            chocs_communs.ajouter_facteur(entrees, annees, facteur)
+        )
+        modele.facteur_commun = facteur
+    if contexte.finances is not None and len(contexte.finances):
+        visible = panel if jusqu_a is None else panel[panel.index.get_level_values("annee") <= jusqu_a]
+        modele.dette = ModeleDette.ajuster(visible, contexte.finances, contexte.crises)
     return modele

@@ -19,6 +19,7 @@ import zlib
 import numpy as np
 import pandas as pd
 
+from simulateur.modele.dette import EVENEMENTS_DETTE, NOMS_DETTE
 from simulateur.modele.donnees import NOMS
 from simulateur.modele.exogenes import Contexte
 from simulateur.modele.preparation import ajuster
@@ -26,7 +27,7 @@ from simulateur.modele.simulation import EVENEMENTS, simuler
 
 # Un événement extrême par variable, pour le score de Brier (premier de la liste EVENEMENTS).
 EVENEMENT_PAR_VARIABLE = {}
-for _nom, _sens, _seuil, _libelle in EVENEMENTS:
+for _nom, _sens, _seuil, _libelle in EVENEMENTS + EVENEMENTS_DETTE:
     EVENEMENT_PAR_VARIABLE.setdefault(_nom, (_sens, _seuil, _libelle))
 
 
@@ -60,6 +61,10 @@ def backtester(
     le modèle ne connaît pas à l'avance les coups d'État ni les krachs de l'année suivante."""
     annees = panel.index.get_level_values("annee")
     derniere_origine = derniere_origine or int(annees.max()) - 1
+    # Réalisations : macro, plus dette et solde budgétaire quand le contexte les fournit (phase 9).
+    complet = panel
+    if contexte is not None and contexte.finances is not None and len(contexte.finances):
+        complet = panel.join(contexte.finances, how="left")
     lignes = []
     for origine in range(premiere_origine, derniere_origine + 1):
         ctx = contexte.restreindre(origine) if contexte is not None else None
@@ -67,7 +72,7 @@ def backtester(
             modele = ajuster(panel, jusqu_a=origine, contexte=ctx, **options)
         except ValueError:
             continue
-        passe = panel[panel.index.get_level_values("annee") <= origine]
+        passe = complet[complet.index.get_level_values("annee") <= origine]
         for iso3, post in modele.pays.items():
             if post.derniere_annee != origine:
                 continue  # on ne prévoit qu'à partir d'une année d'origine complète
@@ -78,17 +83,25 @@ def backtester(
                     rng_commun=np.random.default_rng(origine + 1), facteur=modele.facteur_commun,
                 )
             traj = simuler(modele, iso3, horizon, nb_trajectoires, nb_parametres=200, graine=origine, exogenes=exo)
+            variables = [(nom, traj[:, :, j]) for j, nom in enumerate(NOMS)]
+            if modele.dette is not None:
+                finances = modele.dette.simuler(
+                    iso3, origine, traj[:, :, NOMS.index("croissance")], traj[:, :, NOMS.index("inflation")],
+                    exo[:, :, 1] if exo is not None else None, np.random.default_rng([origine, 9]),
+                )
+                if finances is not None:
+                    variables += [(nom, finances[:, :, j]) for j, nom in enumerate(NOMS_DETTE)]
             historique = passe.loc[iso3]
             for h in range(1, horizon + 1):
                 cible = (iso3, origine + h)
-                if cible not in panel.index:
+                if cible not in complet.index:
                     continue
-                for j, nom in enumerate(NOMS):
-                    observe = panel.loc[cible, nom]
-                    depart = panel.loc[(iso3, origine), nom]
+                for nom, echantillons in variables:
+                    observe = complet.loc[cible, nom]
+                    depart = complet.loc[(iso3, origine), nom]
                     if pd.isna(observe) or pd.isna(depart):
                         continue
-                    ech = traj[:, h - 1, j]
+                    ech = echantillons[:, h - 1]
                     q05, q25, q50, q75, q95 = np.quantile(ech, [0.05, 0.25, 0.5, 0.75, 0.95])
                     passe_var = historique[nom].dropna()
                     sens, seuil, libelle = EVENEMENT_PAR_VARIABLE[nom]

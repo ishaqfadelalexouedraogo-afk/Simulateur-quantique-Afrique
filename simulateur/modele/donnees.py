@@ -24,6 +24,12 @@ VARIABLES: list[Variable] = [
     Variable("compte_courant", "Solde du compte courant", "% du PIB", "BN.CAB.XOKA.GD.ZS", "BCA_NGDPD"),
 ]
 NOMS = [v.nom for v in VARIABLES]
+# Finances publiques (phase 9) : simulées par l'identité de la dette, hors du VAR.
+VARIABLES_DETTE: list[Variable] = [
+    Variable("dette", "Dette publique brute", "% du PIB", "", "GGXWDG_NGDP"),
+    Variable("solde_budgetaire", "Solde budgétaire", "% du PIB", "", "GGXCNL_NGDP"),
+]
+TOUTES_VARIABLES = VARIABLES + VARIABLES_DETTE
 
 
 # L'inflation africaine connaît des épisodes extrêmes (RDC 1994 : plus de 20 000 %).
@@ -81,7 +87,7 @@ def previsions_fmi(dossier_propre: Path) -> pd.DataFrame:
     if fichier is None:
         return pd.DataFrame(columns=["iso3", "annee", "variable", "valeur"])
     fmi = pd.read_parquet(fichier)
-    correspondance = {v.code_fmi: v.nom for v in VARIABLES}
+    correspondance = {v.code_fmi: v.nom for v in TOUTES_VARIABLES}
     fmi = fmi[fmi["est_prevision"] & fmi["indicateur"].isin(correspondance)]
     return fmi.assign(variable=fmi["indicateur"].map(correspondance))[["iso3", "annee", "variable", "valeur"]]
 

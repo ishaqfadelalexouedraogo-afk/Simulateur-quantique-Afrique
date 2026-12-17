@@ -12,13 +12,13 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
-from simulateur.modele.donnees import VARIABLES  # noqa: E402
+from simulateur.modele.donnees import TOUTES_VARIABLES  # noqa: E402
 
 TEXTE = "#191919"
 TEXTE_SECONDAIRE = "#666666"
 GRILLE = "#e6e6e6"
 SERIES = ["#257de0", "#f47230", "#00b894"]  # trois premiers emplacements de la palette catégorielle validée
-LIBELLES = {v.nom: v.libelle for v in VARIABLES}
+LIBELLES = {v.nom: v.libelle for v in TOUTES_VARIABLES}
 
 
 def _style(ax):

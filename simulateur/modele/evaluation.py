@@ -414,9 +414,9 @@ def charger_previsions_fmi_historiques(dossier_propre: Path) -> pd.DataFrame:
     plus ancienne publiée pendant l'année cible elle-même ou avant : c'est ce que le FMI savait
     au plus tôt. Avertissement : un millésime d'avril dispose déjà de quelques mois d'information
     de l'année cible, ce qui avantage le FMI dans la comparaison."""
-    from simulateur.modele.donnees import VARIABLES
+    from simulateur.modele.donnees import TOUTES_VARIABLES
 
-    correspondance = {v.code_fmi: v.nom for v in VARIABLES}
+    correspondance = {v.code_fmi: v.nom for v in TOUTES_VARIABLES}
     morceaux = []
     for fichier in sorted(dossier_propre.glob("fmi_weo_*.parquet")):
         t = pd.read_parquet(fichier)

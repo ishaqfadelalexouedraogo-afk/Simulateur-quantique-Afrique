@@ -50,6 +50,11 @@ EFFET_CRISE = (-3.0, 3.0, -0.8)  # coup réussi (inflation en points de log)
 # Chocs communs plantés : (croissance en points, log-inflation, compte courant en points)
 CRISES_COMMUNES = {2009: (-2.5, 0.0, -1.0), 2020: (-5.0, 0.0, -1.5), 2008: (0.0, 0.03, 0.0), 2022: (0.0, 0.04, 0.0)}
 SENSIBILITE_COMMUNE = (0.5, 1.5)  # chaque pays subit le choc commun avec une intensité propre
+# Finances publiques fictives : solde_t = a + 0,5·solde_{t-1} + 0,25·croissance + 0,04·dette_{t-1}
+# − 2·crise + choc ; dette par l'identité comptable, avec des ajustements à queue épaisse et des
+# annulations de dette (type PPTE) entre 2000 et 2010.
+PENTES_SOLDE = (0.5, 0.25, 0.04, -2.0)
+MILLESIME_DEMO = "2026-01-15"
 
 
 def _prix(annees: np.ndarray, rng: np.random.Generator) -> pd.DataFrame:
@@ -73,9 +78,13 @@ def generer(
     for annee, choc in CRISES_COMMUNES.items():
         if annee_debut <= annee <= annee_fin:
             commun[annee - annee_debut] += choc
-    lignes, coups = [], []
+    lignes, coups, finances = [], [], []
     for iso3 in pays or PAYS_AFRIQUE:
-        lam = np.random.default_rng(zlib.crc32(iso3.encode()) + 1).uniform(*SENSIBILITE_COMMUNE)
+        r_pays = np.random.default_rng(zlib.crc32(iso3.encode()) + 1)
+        lam = r_pays.uniform(*SENSIBILITE_COMMUNE)
+        dette, solde = r_pays.uniform(25, 90), r_pays.uniform(-6, 0)
+        cible_solde = r_pays.uniform(-5, -1)
+        a_solde = cible_solde * (1 - PENTES_SOLDE[0]) - PENTES_SOLDE[2] * 50 - PENTES_SOLDE[1] * 4
         croissance_moy, inflation_moy, cc_moy, pv_moy = profil(iso3)
         pi_moy = np.log1p(inflation_moy / 100)
         g, pi, cc, pv, derniere_crise = croissance_moy, pi_moy, cc_moy, pv_moy, -100
@@ -93,6 +102,16 @@ def generer(
             cc = cc_moy + 0.6 * (cc - cc_moy) + EFFET_PRIX[2] * tot + EFFET_CRISE[2] * crise + rng.normal(0, 1.8) + f[2]
             pv = pv_moy + 0.7 * (pv - pv_moy) - 0.5 * crise + rng.normal(0, 0.2)
             valeurs = {"croissance": g, "inflation": 100 * np.expm1(pi), "compte_courant": cc}
+            solde = (a_solde + PENTES_SOLDE[0] * solde + PENTES_SOLDE[1] * g + PENTES_SOLDE[2] * dette
+                     + PENTES_SOLDE[3] * crise + r_pays.normal(0, 1.3))
+            ajustement = 1.0 + 2.0 * r_pays.standard_t(3)
+            if 2000 <= annee <= 2010 and r_pays.random() < 0.06:
+                ajustement -= 0.5 * dette  # annulation de dette
+            dette = max(dette / ((1 + g / 100) * (1 + valeurs["inflation"] / 100)) - solde + ajustement, 0.0)
+            if annee >= 1995:  # séries budgétaires plus courtes que les séries macro
+                for code, v in (("GGXWDG_NGDP", dette), ("GGXCNL_NGDP", solde)):
+                    finances.append({"iso3": iso3, "indicateur": code, "annee": int(annee), "valeur": float(v),
+                                     "source": "DEMO_FICTIF", "est_prevision": False, "millesime": MILLESIME_DEMO})
             for v in VARIABLES:
                 if rng.random() > 0.04:  # quelques valeurs manquantes, comme dans la réalité
                     lignes.append(
@@ -106,6 +125,7 @@ def generer(
         "banque_mondiale": macro,
         "coups": pd.DataFrame(coups, columns=["iso3", "annee", "crise_politique"]),
         "prix": prix_long,
+        "fmi": pd.DataFrame(finances),
     }
 
 
@@ -115,4 +135,7 @@ def ecrire(dossier_propre: Path, **options) -> Path:
     tables["banque_mondiale"].to_parquet(dossier_propre / "banque_mondiale.parquet", index=False)
     tables["coups"].to_parquet(dossier_propre / "coups.parquet", index=False)
     tables["prix"].to_csv(dossier_propre / "prix_matieres.csv", index=False)
+    for ancien in dossier_propre.glob("fmi_weo_*.parquet"):
+        ancien.unlink()
+    tables["fmi"].to_parquet(dossier_propre / f"fmi_weo_{MILLESIME_DEMO}.parquet", index=False)
     return dossier_propre

@@ -329,6 +329,33 @@ sur les années non vues. Les probabilités de récession sont fiables en moyenn
 3 cas sur 9 seulement) ; les probabilités d'inflation > 10 % restent un peu trop tranchées
 (écart de fiabilité d'environ 6 points).
 
+### Phase 9 : dette publique et solde budgétaire (disponible)
+
+La dette n'est pas une variable de plus du modèle : elle suit une identité comptable, appliquée à
+chacune des 10 000 trajectoires de croissance et d'inflation déjà simulées :
+
+    dette_t = dette_{t-1} / ((1 + croissance)(1 + inflation)) − solde budgétaire_t + ajustement_t
+
+- **Données** : dette brute et solde budgétaire des administrations publiques du FMI (WEO),
+  déjà collectés par la phase 1. Pas de prévision de dette pour un pays sans ces données.
+- **Solde budgétaire** : équation estimée sur tous les pays (inertie, réaction à la croissance,
+  à la dette passée et aux crises politiques), avec un niveau propre à chaque pays.
+- **Ajustements** (dépréciation sur la dette en devises, arriérés, annulations…) : tirés parmi
+  ceux du passé ; les annulations massives des initiatives PPTE et IADM sont bornées.
+- **Événements** : dette > 70 % du PIB (seuil d'alerte du FMI pour les pays émergents ; les
+  seuils pour les pays à faible revenu sont plus bas) et déficit public > 5 % du PIB.
+- **Partout** : graphiques, scénarios (une crise politique ou continentale creuse le déficit),
+  backtest et recalibration, tableau de bord (deux graphiques et deux indicateurs de plus), et
+  comparaison avec les prévisions de dette du FMI.
+
+Sur la démo (données fictives), l'équation budgétaire retrouve les comportements plantés ;
+la dette est couverte à 88–89 % et sa prévision est 33 % plus précise que « dette inchangée » ;
+la probabilité de dette > 70 % est fiable (13 % annoncés, 13 % observés à 1 an). Le solde
+budgétaire est un peu trop étroit (87–88 %) ; la recalibration le corrige mais dépasse
+légèrement (93–94 % à 2–3 ans). Limites : l'inflation des prix à la consommation remplace le
+déflateur du PIB ; la part de dette en devises n'est pas modélisée (elle passe par les
+ajustements) ; pas de probabilité de défaut de paiement, faute de base d'événements de défaut.
+
 ## 8. Feuille de route
 
 | Phase | Durée indicative | Livrable |
@@ -342,6 +369,7 @@ sur les années non vues. Les probabilités de récession sont fiables en moyenn
 | 6. Extension | continue | 54 pays (fait), mise à jour mensuelle |
 | 7. Chocs communs | fait | Facteur continental, crises généralisées, test par grappes |
 | 8. Fiabilité des risques | fait | Chocs empiriques, recalibration prudente des intervalles et des probabilités |
+| 9. Dette publique | fait | Identité de la dette, solde budgétaire, seuils d'alerte |
 
 ## 9. Limites et éthique
 
