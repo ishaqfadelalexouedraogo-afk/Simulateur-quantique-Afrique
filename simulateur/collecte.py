@@ -152,6 +152,8 @@ def main(argv: list[str] | None = None) -> int:
     nb_erreurs = sum(len(e) for e in erreurs.values())
     if nb_erreurs == nb_attendus:
         print("Échec : aucun indicateur n'a pu être collecté.", file=sys.stderr)
+        print("Si le site bloque la collecte automatique, téléchargez les fichiers à la main puis :\n"
+              "  python -m simulateur.importer FICHIER  (voir la section « Importer » du README)", file=sys.stderr)
         return 1
     return 0
 

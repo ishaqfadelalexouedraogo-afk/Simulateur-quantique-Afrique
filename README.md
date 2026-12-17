@@ -146,6 +146,32 @@ python -m pytest                         # tests (sans réseau)
 
 Les séries du FMI contiennent ses **prévisions officielles**. Chaque collecte est enregistrée dans un fichier daté (`fmi_weo_AAAA-MM-JJ.parquet`). On constitue ainsi l'historique des prévisions du FMI, qui servira de référence à battre lors de la validation.
 
+### Importer des fichiers téléchargés à la main
+
+Si la collecte automatique est bloquée (pare-feu, réseau d'entreprise, quota), téléchargez les
+fichiers sur les sites officiels puis importez-les ; le format est reconnu automatiquement :
+
+```bash
+python -m simulateur.importer FICHIER [FICHIER ...]
+```
+
+| Données | Où les télécharger | Fichier à importer |
+|---|---|---|
+| Croissance, inflation, compte courant, ressources | data.worldbank.org, page de l'indicateur, « CSV » | le ZIP tel quel, ou le CSV `API_…` |
+| Plusieurs indicateurs d'un coup, gouvernance (WGI) | databank.worldbank.org, export CSV ou Excel | le fichier exporté |
+| Dette, solde budgétaire, prévisions du FMI | imf.org, base « World Economic Outlook » (téléchargement complet par pays) | `WEOApr2025all.xlsx` ou `.xls` |
+| Prix des matières premières | Banque mondiale, « Commodity Markets » (Pink Sheet), données historiques | `CMO-Historical-Data-Annual.xlsx` |
+| Coups d'État | Base de Powell et Thyne (Université du Kentucky) | `powell_thyne_coups_final.txt` |
+| Autres sources (BAD, BCEAO, BEAC…) | — | CSV `iso3, indicateur, annee, valeur` |
+
+- Seuls les 54 pays africains et les indicateurs de l'outil sont gardés ; le reste est signalé
+  comme ignoré. La liste des codes est dans `data/propre/catalogue_indicateurs.csv`.
+- Une valeur importée remplace la valeur déjà présente (même pays, indicateur et année).
+- WEO : le millésime est lu dans le nom du fichier (`WEOApr2025all` → avril 2025) ; sinon,
+  précisez `--millesime 2025-04-01`. Chaque millésime importé enrichit la comparaison avec le FMI.
+- Pink Sheet : le cobalt, le lithium, le manganèse, l'uranium et les diamants n'y sont pas ; ils
+  gardent des volatilités par défaut.
+
 ### Phase 2 : modèle probabiliste de base (disponible)
 
 ```bash
