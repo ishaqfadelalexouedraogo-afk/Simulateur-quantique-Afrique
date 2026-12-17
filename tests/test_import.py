@@ -195,3 +195,39 @@ def test_portail_fmi(tmp_path):
         fichiers.enregistrer(imp, tmp_path / "propre")
     cacao = pd.read_csv(tmp_path / "propre" / "prix_matieres.csv")
     assert cacao["prix"].min() > 1000 and len(cacao) == 3
+
+
+def test_data360_banque_mondiale(tmp_path):
+    """Export CSV de Data360 (WGI) : seule l'estimation −2,5 à +2,5 est gardée."""
+    entete = '"STRUCTURE","REF_AREA","INDICATOR","COMP_BREAKDOWN_1","TIME_PERIOD","OBS_VALUE","REF_AREA_LABEL"'
+    lignes = [
+        entete,
+        '"datastructure","MLI","GOV_WGI_PV","WGI_EST","2025","-2.5023","Mali"',
+        '"datastructure","MLI","GOV_WGI_PV","WGI_SC","2025","3.3","Mali"',
+        '"datastructure","MLI","GOV_WGI_VA","WGI_EST","2025","-1.4","Mali"',
+        '"datastructure","FRA","GOV_WGI_PV","WGI_EST","2025","0.3","France"',
+        '"datastructure","BWA","WB_WDI_NY_GDP_MKTP_KD_ZG","_Z","2024","1.0","Botswana"',
+    ]
+    chemin = tmp_path / "WB_WGI.csv"
+    chemin.write_text("\n".join(lignes), encoding="utf-8")
+    (imp,) = fichiers.lire_fichier(chemin)
+    t = imp.table.set_index(["iso3", "indicateur", "annee"])["valeur"]
+    assert t.to_dict() == {("MLI", "PV.EST", 2025): pytest.approx(-2.5023), ("BWA", "NY.GDP.MKTP.KD.ZG", 2024): 1.0}
+    assert imp.ignores == ["VA.EST"]
+
+
+def test_sans_base_des_coups_le_risque_garde_son_apriori(tmp_path):
+    """Avec la stabilité WGI mais sans base des coups, le modèle ne doit pas conclure qu'il n'y a
+    jamais de coup d'État : il garde l'a priori, différencié par la stabilité politique."""
+    from simulateur.modele import geopolitique
+    from simulateur.modele.exogenes import Contexte
+
+    pays = ["MLI", "BWA"]
+    pd.DataFrame({
+        "iso3": np.repeat(pays, 20), "indicateur": "PV.EST", "annee": np.tile(range(2005, 2025), 2),
+        "valeur": np.repeat([-2.5, 1.1], 20), "source": "test",
+    }).to_parquet(tmp_path / "banque_mondiale.parquet", index=False)
+    ctx = Contexte.construire(tmp_path)
+    assert not ctx.crises_connues
+    np.testing.assert_allclose(ctx.risque.beta, geopolitique.APRIORI_MOYENNE)
+    assert ctx.risque.probabilite(-2.5, 0) > 5 * ctx.risque.probabilite(1.1, 0)

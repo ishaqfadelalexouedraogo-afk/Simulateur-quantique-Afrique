@@ -82,6 +82,9 @@ class Contexte:
     risque: geopolitique.ModeleRisque
     sources: dict[str, str]
     finances: pd.DataFrame | None = None  # (iso3, annee) × [dette, solde_budgetaire] (phase 9)
+    # Sans base des coups d'État, « aucune crise recensée » ne veut pas dire « aucune crise » :
+    # le modèle de risque garde alors son a priori au lieu d'apprendre qu'il n'y a jamais de coup.
+    crises_connues: bool = True
 
     @classmethod
     def construire(
@@ -108,7 +111,9 @@ class Contexte:
             sources["crises"] = f"{len(crises)} années de crise recensées (Powell & Thyne)"
         else:
             crises = pd.DataFrame(columns=["iso3", "annee", "crise_politique"])
-            sources["crises"] = "aucune base des coups d'État : risque fondé sur l'a priori"
+            sources["crises"] = (
+                "aucune base des coups d'État : risque a priori (stabilité politique WGI si disponible)"
+            )
 
         stabilite = pd.Series(dtype=float, index=pd.MultiIndex.from_arrays([[], []], names=["iso3", "annee"]))
         fichier_bm = dossier_propre / "banque_mondiale.parquet"
@@ -133,6 +138,7 @@ class Contexte:
             geopolitique.ModeleRisque(),
             sources,
             finances,
+            crises_connues=fichier_coups.exists(),
         )
         return contexte.restreindre(jusqu_a)
 
@@ -153,7 +159,7 @@ class Contexte:
                 ],
             )
         risque = geopolitique.ModeleRisque()
-        if len(ctx.stabilite):
+        if len(ctx.stabilite) and ctx.crises_connues:
             risque.ajuster(geopolitique.construire_table(ctx.stabilite, ctx.crises, jusqu_a))
         risque.ajuster_part_reussis(ctx.crises, jusqu_a)
         return replace(ctx, risque=risque)

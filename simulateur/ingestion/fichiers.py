@@ -274,8 +274,49 @@ def _pink_sheet(lignes: list[list]) -> Import | None:
     return None
 
 
+COLONNES_DATA360 = ["REF_AREA", "INDICATOR", "TIME_PERIOD", "OBS_VALUE"]
+
+
+def _est_data360(chemin: Path) -> bool:
+    if chemin.suffix.lower() not in (".csv", ".txt"):
+        return False
+    with open(chemin, encoding="utf-8-sig", errors="replace") as f:
+        entete = f.readline()
+    return all(f'"{c}"' in entete or f"{c}," in entete or f",{c}" in entete for c in COLONNES_DATA360)
+
+
+# Codes Data360 → codes de l'outil. WGI : « GOV_WGI_PV » + mesure « WGI_EST » → « PV.EST ».
+# WDI : « WB_WDI_NY_GDP_MKTP_KD_ZG » → « NY.GDP.MKTP.KD.ZG » (les points deviennent des « _ »).
+CODES_BM_DATA360 = {"WB_WDI_" + c.replace(".", "_"): c for c in CODES_BM}
+
+
+def _data360(chemin: Path) -> Import:
+    """Export CSV de la plateforme Data360 de la Banque mondiale (format SDMX, une observation par
+    ligne). Ces fichiers sont lourds (100 Mo pour les WGI du monde entier) : lecture par colonnes."""
+    entete = pd.read_csv(chemin, nrows=0, encoding="utf-8-sig").columns
+    colonnes = [*COLONNES_DATA360, *(["COMP_BREAKDOWN_1"] if "COMP_BREAKDOWN_1" in entete else [])]
+    t = pd.read_csv(chemin, usecols=colonnes, dtype=str, encoding="utf-8-sig")
+    t = t[t["REF_AREA"].str.upper().isin(config.PAYS_AFRIQUE)]
+    mesure = t["COMP_BREAKDOWN_1"] if "COMP_BREAKDOWN_1" in t else pd.Series("", index=t.index)
+    wgi = t["INDICATOR"].str.fullmatch(r"GOV_WGI_[A-Z]{2}")
+    code = pd.Series(np.nan, index=t.index, dtype=object)
+    # Seule l'estimation (−2,5 à +2,5) est gardée : pas le rang 0-100, l'erreur type ni les bornes.
+    code[wgi & (mesure == "WGI_EST")] = t["INDICATOR"].str[-2:] + ".EST"
+    code[~wgi] = t["INDICATOR"].map(CODES_BM_DATA360)
+    ignores = sorted(set(t.loc[code.isna() & ~wgi, "INDICATOR"]) | set(code.dropna()) - CODES_BM)
+    t = t.assign(indicateur=code, iso3=t["REF_AREA"].str.upper(),
+                 annee=pd.to_numeric(t["TIME_PERIOD"].str[:4], errors="coerce"),
+                 valeur=t["OBS_VALUE"].map(_nombre))
+    t = t[t["indicateur"].isin(CODES_BM)].dropna(subset=["annee", "valeur"])
+    table = t.assign(source="banque_mondiale_import")[["iso3", "indicateur", "annee", "valeur", "source"]]
+    table = table.drop_duplicates(["iso3", "indicateur", "annee"], keep="last")
+    return Import("banque_mondiale", table.astype({"annee": "int64"}).reset_index(drop=True), ignores)
+
+
 def lire_fichier(chemin: Path, millesime: date | None = None) -> list[Import]:
     """Reconnaît le format et renvoie les tables normalisées (une par feuille utile)."""
+    if _est_data360(chemin):
+        return [_data360(chemin)]
     octets = chemin.read_bytes()
     resultats: list[Import] = []
     for nom_feuille, lignes in _feuilles(chemin, octets):
@@ -303,7 +344,7 @@ def lire_fichier(chemin: Path, millesime: date | None = None) -> list[Import]:
     if not resultats:
         raise FormatInconnu(
             f"{chemin.name} : format non reconnu. Formats acceptés : CSV/ZIP/Excel de la Banque mondiale "
-            "(WDI, WGI), base WEO du FMI, Pink Sheet, fichier de Powell et Thyne, ou CSV générique "
+            "(WDI, WGI, Data360), base WEO du FMI, Pink Sheet, fichier de Powell et Thyne, ou CSV générique "
             "iso3, indicateur, annee, valeur."
         )
     return resultats

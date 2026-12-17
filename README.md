@@ -159,6 +159,7 @@ python -m simulateur.importer FICHIER [FICHIER ...]
 |---|---|---|
 | Croissance, inflation, compte courant, ressources | data.worldbank.org, page de l'indicateur, « CSV » | le ZIP tel quel, ou le CSV `API_…` |
 | Plusieurs indicateurs d'un coup, gouvernance (WGI) | databank.worldbank.org, export CSV ou Excel | le fichier exporté |
+| Gouvernance (WGI) ou indicateurs WDI, nouvelle plateforme | data360.worldbank.org, export CSV | par exemple `WB_WGI.csv` |
 | Dette, solde budgétaire, prévisions du FMI | imf.org, base « World Economic Outlook » (téléchargement complet par pays) | `WEOApr2025all.xlsx` ou `.xls` |
 | Les mêmes, plus les prix mondiaux des matières premières | data.imf.org, jeu « World Economic Outlook (WEO) », export CSV | `dataset_…_IMF.RES_WEO_….csv` |
 | Prix des matières premières | Banque mondiale, « Commodity Markets » (Pink Sheet), données historiques | `CMO-Historical-Data-Annual.xlsx` |
@@ -408,6 +409,14 @@ inflation 90–92 %, compte courant 87–89 %, dette 96–98 %, solde budgétair
 bat la prévision naïve de 11 à 39 % selon la variable (CRPS). Points faibles : les probabilités de
 déficit public > 5 % sont trop élevées (40 % annoncés, 26 % observés) ; pour le Zimbabwe, le
 modèle prévoit encore une inflation très élevée (médiane 2027 : 174 %) quand le FMI prévoit 5 %.
+
+**Stabilité politique (WGI, export Data360 de la Banque mondiale).** Avec les scores de
+stabilité politique 1996-2025, le risque de coup d'État n'est plus le même pour tous les pays :
+sur 2026-2030, il va de 3 % (Seychelles, Botswana) à 57 % (Mali), 20 % en moyenne. Faute de base
+des coups d'État, ces chiffres viennent de l'a priori du modèle (constante −3,9, pente −0,9 par
+point de stabilité) et ne sont **pas encore validés** sur l'histoire. Sans cette base, le modèle
+ne cherche plus à estimer sa pente : sinon, 1 605 années-pays « sans coup recensé » lui faisaient
+conclure que les coups n'arrivent jamais (risque ramené à moins de 2 %).
 
 ## 8. Feuille de route
 
